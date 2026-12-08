@@ -1925,13 +1925,15 @@ function splitDoc(html){
   const body=doc.body?doc.body.innerHTML:(html||'');
   return {css,body};
 }
-// /admin/uploads/ → /uploads/ (edge /admin наружу не отдаёт) + абсолютный URL для canvas.
-function absMediaHtml(html){
-  const base=(snippetBase()||location.origin).replace(/\/$/,'');
+// /admin/uploads/ → /uploads/ (edge /admin закрыт). Относительный путь: canvas GrapesJS
+// резолвит от origin админки (туннель) — иконки Telegram/Max открываются без публичного nginx.
+function normalizeUploadUrls(html){
   let s=String(html||'').replace(/\/admin\/uploads\//g,'/uploads/');
-  return s.replace(/\bsrc=(["'])(\/(?:uploads|img)\/[^"']*)\1/gi,
-    (_,q,path)=>'src='+q+base+path+q);
+  // абсолютные …/uploads/file → /uploads/file (не сохраняем localhost в шаблон)
+  s=s.replace(/(?:https?:\/\/[^/"'\s]+)(\/uploads\/[0-9a-f]{16}\.(?:png|jpe?g|gif|webp))/gi,'$1');
+  return s;
 }
+function absMediaHtml(html){ return normalizeUploadUrls(html); }
 function renderGrapes(){
   const doc=splitDoc(absMediaHtml(tplBlocks[tplSel].html));
   $('tplBody').innerHTML=`
@@ -1954,7 +1956,10 @@ function renderGrapes(){
           if(file.size>3000000){ toast('Файл больше 3 МБ'); continue; }
           const data=await new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.readAsDataURL(file); });
           const resp=await j('/admin/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,data})});
-          if(resp&&resp.ok&&resp.url) gjsEditor.AssetManager.add(resp.url); else toast('Ошибка загрузки картинки');
+          if(resp&&resp.ok&&resp.url){
+            // В canvas — absolute на origin админки (видно сразу); в шаблон при save уйдёт relative.
+            gjsEditor.AssetManager.add(location.origin+resp.url);
+          } else toast('Ошибка загрузки картинки'+(resp&&resp.reason?': '+resp.reason:''));
         }
       },
     },
@@ -1966,9 +1971,13 @@ function renderGrapes(){
 // HTML письма из GrapesJS: пресет инлайнит стили (устойчиво в почте); фолбэк — head+body.
 function gjsHtml(){
   if(!gjsEditor) return null;
-  try{ const h=gjsEditor.runCommand('gjs-get-inlined-html'); if(h) return h; }catch(e){}
-  const css=gjsEditor.getCss()||'', html=gjsEditor.getHtml()||'';
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${html}</body></html>`;
+  let html;
+  try{ html=gjsEditor.runCommand('gjs-get-inlined-html'); }catch(e){ html=null; }
+  if(!html){
+    const css=gjsEditor.getCss()||'', body=gjsEditor.getHtml()||'';
+    html=`<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
+  }
+  return normalizeUploadUrls(html);
 }
 async function saveGrapes(close){
   const html=gjsHtml(); if(html==null){ toast('Редактор не готов'); return; }
@@ -2173,8 +2182,10 @@ async function tplUpload(i,input){
   toast('Загрузка…');
   const data=await new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.readAsDataURL(file); });
   const resp=await j('/admin/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,data})});
-  if(resp&&resp.ok&&resp.url){ tplBlocks[i].src=resp.url; tplDirty=true; renderBuilder(); tplPreview(); toast('Изображение загружено'); }
-  else { toast('Ошибка загрузки'+(resp&&resp.reason?': '+resp.reason:'')); }
+  if(resp&&resp.ok&&resp.url){
+    tplBlocks[i].src=resp.url; // /uploads/… — абсолют допишет render для письма/srcdoc
+    tplDirty=true; renderBuilder(); tplPreview(); toast('Изображение загружено');
+  } else { toast('Ошибка загрузки'+(resp&&resp.reason?': '+resp.reason:'')); }
   input.value='';
 }
 async function tplPreview(){

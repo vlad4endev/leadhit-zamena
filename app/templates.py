@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import html as _htmllib
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from html.parser import HTMLParser
 
 from app.config import settings
@@ -19,6 +21,25 @@ def unsub_base() -> str:
     return app_settings.public_base_url() + "/unsubscribe"
 
 
+# Хост для /uploads и /img в превью: в редакторе — origin админки (туннель),
+# в письме — PUBLIC_BASE_URL. Иначе srcdoc тянет картинки с edge, где /admin закрыт.
+_media_base: ContextVar[str | None] = ContextVar("email_media_base", default=None)
+
+
+@contextmanager
+def media_base(base: str | None):
+    token = _media_base.set((base or "").rstrip("/") or None)
+    try:
+        yield
+    finally:
+        _media_base.reset(token)
+
+
+def media_base_url() -> str:
+    from app import app_settings
+    return (_media_base.get() or app_settings.public_base_url()).rstrip("/")
+
+
 def public_media_path(url: str) -> str:
     """Старые /admin/uploads/… → публичный /uploads/… (edge nginx /admin наружу не отдаёт)."""
     if not url:
@@ -28,38 +49,53 @@ def public_media_path(url: str) -> str:
 
 def img_src(url: str | None) -> str:
     """Ссылка на фото для письма. После warm_products сюда уже приходит абсолютный
-    CDN-URL; /img/… и /uploads/… — публичный хост сервиса."""
+    CDN-URL; /img/… и /uploads/… — хост из media_base (превью) или PUBLIC_BASE_URL."""
     if not url:
         return ""
     url = public_media_path(url)
     if url.startswith("/"):
-        from app import app_settings
-        return app_settings.public_base_url().rstrip("/") + url
+        return media_base_url() + url
+    # Только наши uploads (не чужой CDN с «/img/» в пути).
+    i = url.find("/uploads/")
+    if i != -1:
+        return media_base_url() + url[i:]
+    from app import app_settings
+    pub = app_settings.public_base_url().rstrip("/")
+    if pub and url.startswith(pub + "/img/"):
+        return media_base_url() + url[len(pub):]
     return url
 
 
-# Относительные медиа в готовом HTML (импорт / GrapesJS): srcdoc и почтовик не знают
-# хоста сервиса; /admin/uploads/ снаружи закрыт nginx → переписываем в /uploads/.
-_REL_MEDIA_SRC_RE = re.compile(
+# src="/uploads/…"|"/img/…" и уже абсолютные …/uploads/… → один хост (media_base).
+_MEDIA_SRC_RE = re.compile(
     r'(?P<attr>\bsrc\s*=\s*)(?P<q>["\'])'
-    r'(?P<path>/(?:admin/uploads|uploads|img)/[^"\']*)(?P=q)',
+    r'(?P<url>(?:https?://[^/"\']+)?/(?:admin/uploads|uploads|img)/[^"\']*)(?P=q)',
+    re.I,
+)
+_MEDIA_CSS_URL_RE = re.compile(
+    r'url\((?P<q>["\']?)(?P<url>(?:https?://[^/"\')]+)?/(?:admin/uploads|uploads|img)/[^)"\']+)(?P=q)\)',
     re.I,
 )
 
 
 def absolutize_html_media(html: str) -> str:
-    """src медиа → публичный абсолютный URL; /admin/uploads/ → /uploads/."""
+    """Медиа-URL → абсолютные на media_base; /admin/uploads/ → /uploads/.
+    Чинит иконки Telegram/Max и логотипы в srcdoc-превью и в письме."""
     if not html:
         return ""
-    # Уже абсолютные ссылки на старый путь тоже чиним (иначе письмо с PUBLIC_BASE_URL → 404).
     html = html.replace("/admin/uploads/", "/uploads/")
     if "/uploads/" not in html and "/img/" not in html:
         return html
 
-    def repl(m: re.Match) -> str:
-        return f'{m.group("attr")}{m.group("q")}{img_src(m.group("path"))}{m.group("q")}'
+    def src_repl(m: re.Match) -> str:
+        return f'{m.group("attr")}{m.group("q")}{img_src(m.group("url"))}{m.group("q")}'
 
-    return _REL_MEDIA_SRC_RE.sub(repl, html)
+    def css_repl(m: re.Match) -> str:
+        q = m.group("q") or '"'
+        return f"url({q}{img_src(m.group('url'))}{q})"
+
+    html = _MEDIA_SRC_RE.sub(src_repl, html)
+    return _MEDIA_CSS_URL_RE.sub(css_repl, html)
 
 # Разрешённый набор тегов для rich-text (текст/колонки). Всё остальное вырезается.
 _RT_TAGS = {"b", "strong", "i", "em", "u", "s", "a", "br", "p", "ul", "ol", "li", "h3", "h4", "span"}
@@ -820,6 +856,14 @@ def _demo() -> None:
     assert "https://groster.skypath.fun/uploads/bea59c5cd7d9f217.png" in old_abs
     assert "/admin/uploads/" not in old_abs
     assert public_media_path("/admin/uploads/a.png") == "/uploads/a.png"
+    # Превью по туннелю: media_base подменяет хост иконок (Telegram/Max).
+    with media_base("http://127.0.0.1:8000"):
+        prev = absolutize_html_media(
+            '<img src="/uploads/bea59c5cd7d9f217.png"><img src="https://groster.skypath.fun/uploads/aaaaaaaaaaaaaaaa.png">')
+        assert 'src="http://127.0.0.1:8000/uploads/bea59c5cd7d9f217.png"' in prev
+        assert 'src="http://127.0.0.1:8000/uploads/aaaaaaaaaaaaaaaa.png"' in prev
+        assert "url(\"http://127.0.0.1:8000/uploads/bbbbbbbbbbbbbbbb.png\")" in absolutize_html_media(
+            'background:url("/uploads/bbbbbbbbbbbbbbbb.png")')
 
     print("templates._demo OK")
 

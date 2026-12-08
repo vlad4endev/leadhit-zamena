@@ -998,11 +998,11 @@ async def put_template_settings(patch: dict) -> dict:
 
 
 @router.get("/template/preview", response_class=HTMLResponse)
-async def template_preview(id: Optional[int] = None, service: str = "best_offer",
+async def template_preview(request: Request, id: Optional[int] = None, service: str = "best_offer",
                            brand_color: Optional[str] = None, header: Optional[str] = None,
                            button: Optional[str] = None, footer: Optional[str] = None) -> str:
     """Предпросмотр письма на реальных товарах. id → конкретный шаблон; иначе активный/дефолт сценария."""
-    from app.templates import DEFAULT_BLOCKS, render_blocks
+    from app.templates import DEFAULT_BLOCKS, media_base, render_blocks
     async with db.pool().acquire() as con:
         look = await app_settings.template_look(con)
         if id is not None:
@@ -1022,13 +1022,15 @@ async def template_preview(id: Optional[int] = None, service: str = "best_offer"
     override = {"brand_color": brand_color, "header": header, "button": button, "footer": footer}
     look = {**look, **{k: v for k, v in override.items() if v}}
     blocks = blocks if blocks else DEFAULT_BLOCKS.get(service, [])
-    return render_blocks(blocks, products, "preview", service, look)
+    # srcdoc грузит <img> с хоста превью (туннель), не с edge — иначе /uploads недоступен до деплоя nginx.
+    with media_base(str(request.base_url)):
+        return render_blocks(blocks, products, "preview", service, look)
 
 
 @router.post("/template/render", response_class=HTMLResponse)
-async def template_render(body: dict) -> str:
+async def template_render(request: Request, body: dict) -> str:
     """Живой рендер письма из блоков конструктора (несохранённых) — для превью в редакторе."""
-    from app.templates import render_blocks
+    from app.templates import media_base, render_blocks
     service = body.get("service", "best_offer")
     blocks = body.get("blocks") or []
     look = body.get("look")
@@ -1039,7 +1041,8 @@ async def template_render(body: dict) -> str:
         sample_n = (int(cfg.get("items_limit") or 30)
                     if service in ("postsale", "best_offer") else 6)
         products = await _sample_products(con, limit=sample_n)
-    return render_blocks(blocks, products, "preview", service, look)
+    with media_base(str(request.base_url)):
+        return render_blocks(blocks, products, "preview", service, look)
 
 
 _TPL_NAMES = {"best_offer": "Best Offer", "cart": "Брошенная корзина", "postsale": "Постпродажа"}
@@ -1275,10 +1278,11 @@ async def upload_image(body: dict) -> dict:
     fn = hashlib.sha1(blob).hexdigest()[:16] + "." + ext
     with open(os.path.join(_UPLOAD_DIR, fn), "wb") as fh:
         fh.write(blob)
-    # Публичный /uploads/… (не /admin/…): edge-nginx /admin наружу не отдаёт →
-    # логотип/иконки в письме и в srcdoc с PUBLIC_BASE_URL иначе 404.
+    # Относительный /uploads/…: в GrapesJS/превью по туннелю грузится с origin админки;
+    # при рендере письма absolutize_html_media дописывает PUBLIC_BASE_URL.
+    # Не /admin/… — edge nginx /admin снаружи закрыт (иконки Telegram/Max давали 404).
     rel = "/uploads/" + fn
-    return {"ok": True, "url": app_settings.public_base_url().rstrip("/") + rel}
+    return {"ok": True, "url": rel, "absolute_url": app_settings.public_base_url().rstrip("/") + rel}
 
 
 _UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{16}\.(png|jpg|gif|webp)$")
