@@ -26,11 +26,14 @@ COPY app ./app
 COPY scripts ./scripts
 COPY db ./db
 
-# Непривилегированный пользователь.
+# Непривилегированный пользователь. Старт через entrypoint: volume uploads
+# может быть root-owned → chown, затем runuser grosterhit.
 RUN useradd --system --uid 10001 grosterhit && chown -R grosterhit /app
-USER grosterhit
+COPY deploy/docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
 
 EXPOSE 8000
 
+ENTRYPOINT ["/docker-entrypoint.sh"]
 # По умолчанию — API. Воркеры переопределяют command в compose.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
