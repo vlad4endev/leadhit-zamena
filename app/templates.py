@@ -163,21 +163,32 @@ def extract_preheader(html: str, limit: int = 120) -> str:
 
 
 def inject_preheader(html: str, text: str | None = None) -> str:
-    """Скрытый preheader в начало письма — inbox показывает его вместо меню шапки.
-    Работает и для теста, и для боевых (Gmail/Mail.ru/Яндекс)."""
+    """Preheader в самое начало письма — inbox-сниппет вместо «КаталогКак купить…».
+
+    Gmail читает display:none; Mail.ru/Яндекс часто его игнорируют и берут первый
+    «видимый» текст → дублируем preheader белым 1px-текстом + длинный pad, чтобы
+    меню шапки вылетело за окно превью (~100–140 символов).
+    """
     if not html or "data-gh-preheader" in html:
         return html
     preview = (text if text is not None else extract_preheader(html)).strip()
     if not preview:
         return html
-    # &zwnj;&nbsp; добивают окно сниппета, чтобы «Каталог…» не торчало следом.
-    pad = "&zwnj;&nbsp;" * 40
-    ph = (
+    esc = _htmllib.escape(preview)
+    # ~150 символов-заглушек: сниппет заполнен preheader'ом, «Каталог…» не влезает.
+    pad = ("&#847;&nbsp;" * 80) + ("&zwnj;&nbsp;" * 40)
+    # 1) классический hidden — Gmail / Apple Mail
+    hidden = (
         f'<div data-gh-preheader="1" style="display:none!important;visibility:hidden;'
         f'opacity:0;color:transparent;height:0;width:0;overflow:hidden;mso-hide:all;'
-        f'font-size:1px;line-height:1px;max-height:0;max-width:0">'
-        f'{_htmllib.escape(preview)}{pad}</div>'
+        f'font-size:1px;line-height:1px;max-height:0;max-width:0">{esc}{pad}</div>'
     )
+    # 2) белый микротекст — Mail.ru/Яндекс (display:none в сниппет не берут)
+    ghost = (
+        f'<div data-gh-preheader-ghost="1" style="color:#ffffff;font-size:1px;line-height:1px;'
+        f'max-height:1px;max-width:100%;overflow:hidden;opacity:0.01">{esc}{pad}</div>'
+    )
+    ph = hidden + ghost
     m = _BODY_OPEN_RE.search(html)
     if m:
         i = m.end()
@@ -965,12 +976,13 @@ def _demo() -> None:
     assert ph.startswith("Вас приветствует"), ph
     assert "Каталог" not in ph
     with_ph = inject_preheader(nav_html)
-    assert 'data-gh-preheader="1"' in with_ph
+    assert 'data-gh-preheader="1"' in with_ph and "data-gh-preheader-ghost" in with_ph
     assert with_ph.index("data-gh-preheader") < with_ph.index("Каталог")
     assert inject_preheader(with_ph) == with_ph  # идемпотентно
     letter = render_blocks(
         [{"type": "html", "html": nav_html}], [], "u1", "cart")
     assert "Вас приветствует" in letter and 'data-gh-preheader="1"' in letter
+    assert letter.index("data-gh-preheader-ghost") < letter.index("Каталог")
 
     print("templates._demo OK")
 
