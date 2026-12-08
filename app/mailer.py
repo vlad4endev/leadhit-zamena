@@ -44,7 +44,14 @@ def _build_message(to: str, subject: str, html: str,
         msg["Reply-To"] = from_email
     msg["To"] = to
     msg["Subject"] = subject
-    msg.set_content("Для просмотра письма включите HTML.")
+    # Яндекс/Mail.ru часто берут text/plain в inbox-сниппет. Заглушка
+    # «Для просмотра…» заставляла их парсить HTML → «КаталогКак купить…».
+    try:
+        from app.templates import plain_alt_from_html
+        plain = plain_alt_from_html(html)
+    except Exception:  # noqa: BLE001
+        plain = "Для просмотра письма включите HTML."
+    msg.set_content(plain or "Для просмотра письма включите HTML.")
     msg.add_alternative(html, subtype="html")
     return msg
 

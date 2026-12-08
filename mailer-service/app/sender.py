@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import html as _htmllib
 import json
 import os
+import re
 import smtplib
 import socket
 import ssl
@@ -14,6 +16,40 @@ from email.utils import make_msgid
 
 from app.config import settings
 from app import store
+
+
+# Яндекс/Mail часто показывают text/plain в сниппете. Меню шапки из HTML
+# («КаталогКак купить…») туда не пускаем — только приветствие.
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+_NAV_LEAD_RE = re.compile(
+    r"^(?:Каталог|Как\s*купить|Компания|Контакты|Главная|О\s*нас|Доставка|Оплата|"
+    r"Catalog|Home|Shop|About|Contact|Cart|Menu)+",
+    re.I,
+)
+
+
+def _plain_alt_from_html(html: str, limit: int = 800) -> str:
+    if not html:
+        return "Для просмотра письма включите HTML."
+    s = re.sub(r"(?is)<(script|style|title)[^>]*>.*?</\1>", " ", html)
+    s = _TAG_RE.sub(" ", s)
+    s = _htmllib.unescape(s)
+    s = _WS_RE.sub(" ", s).strip()
+    for _ in range(8):
+        nxt = _NAV_LEAD_RE.sub("", s).lstrip(" \t\r\n·•|-–—")
+        if nxt == s:
+            break
+        s = nxt
+    s = _WS_RE.sub(" ", s).strip()
+    for stop in (" Купить ", " купить "):
+        i = s.find(stop)
+        if i > 80:
+            s = s[:i].rstrip(" ,.;:")
+            break
+    if len(s) > limit:
+        s = s[:limit].rsplit(" ", 1)[0] + "…"
+    return s or "Для просмотра письма включите HTML."
 
 
 def _provider(cfg: dict) -> str:
@@ -196,7 +232,8 @@ def send_sync(to: str, subject: str, html: str, from_email: str, from_name: str)
         msg["Reply-To"] = from_email
     msg["To"] = to
     msg["Subject"] = subject
-    msg.set_content("Для просмотра письма включите HTML.")
+    # Не заглушка: Яндекс иначе парсит HTML и в сниппете «КаталогКак купить…».
+    msg.set_content(_plain_alt_from_html(html))
     msg.add_alternative(html, subtype="html")
 
     if mode == "dev":
