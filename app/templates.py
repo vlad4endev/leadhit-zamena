@@ -172,17 +172,20 @@ def _card(p: dict, campaign: str, minimal: bool, lk: dict) -> str:
     name = _esc(_short_name(full_name))
     alt = _esc(full_name)  # полный alt — доступность / если фото 404
     price = _price(p.get("price"))
+    # Вся карточка кликабельна (фото/название/цена/кнопка), не только «Купить».
+    # Отдельные <a> на каждый блок — Outlook плохо переваривает <a> вокруг таблицы.
+    a = f'<a href="{url}" style="color:inherit;text-decoration:none">'
     if minimal:
-        return f'<tr><td style="padding:6px 0"><a href="{url}">{name}</a> — {price}</td></tr>'
+        return f'<tr><td style="padding:6px 0">{a}{name}</a> — {a}{price}</a></td></tr>'
     # Квадрат CARD_IMG×CARD_IMG: разные пропорции фото больше не сдвигают цену/кнопку.
     # object-fit:contain — современные клиенты; Outlook оставит max-height в ячейке фиксированной высоты.
     if p.get("image_url"):
-        img = (f'<img src="{_esc(img_src(p["image_url"]))}" width="{CARD_IMG}" alt="{alt}" '
+        img = (f'{a}<img src="{_esc(img_src(p["image_url"]))}" width="{CARD_IMG}" alt="{alt}" '
                f'style="display:block;margin:0 auto;max-width:{CARD_IMG}px;max-height:{CARD_IMG}px;'
-               f'width:auto;height:auto;object-fit:contain;border:0;border-radius:8px">')
+               f'width:auto;height:auto;object-fit:contain;border:0;border-radius:8px"></a>')
     else:
-        img = (f'<div style="width:{CARD_IMG}px;height:{CARD_IMG}px;margin:0 auto;'
-               f'background:#eef2f8;border-radius:8px"></div>')
+        img = (f'{a}<div style="width:{CARD_IMG}px;height:{CARD_IMG}px;margin:0 auto;'
+               f'background:#eef2f8;border-radius:8px"></div></a>')
     btn = (f'<a href="{url}" style="display:inline-block;background:{lk["brand_color"]};color:#fff;'
            f'text-decoration:none;padding:8px 16px;border-radius:8px;font-size:14px;'
            f'font-weight:600;line-height:1.2">{lk["button"]}</a>')
@@ -197,9 +200,9 @@ def _card(p: dict, campaign: str, minimal: bool, lk: dict) -> str:
         f'<tr><td align="center" valign="top" height="{TITLE_H}" '
         f'style="height:{TITLE_H}px;max-height:{TITLE_H}px;padding:10px 4px 4px;font-weight:600;'
         f'font-size:13px;line-height:1.35;color:#1a1a2e;overflow:hidden;vertical-align:top">'
-        f'{name}</td></tr>'
+        f'{a}{name}</a></td></tr>'
         f'<tr><td align="center" style="padding:2px 0 10px;color:#555;font-size:14px;'
-        f'line-height:1.2;white-space:nowrap">{price}</td></tr>'
+        f'line-height:1.2;white-space:nowrap">{a}{price}</a></td></tr>'
         f'<tr><td align="center" style="padding:0 0 4px">{btn}</td></tr>'
         f'</table></td>'
     )
@@ -715,6 +718,8 @@ def _demo() -> None:
     assert "71,60\u00a0₽" in card                              # цена с копейками
     assert '&amp; &quot;1&quot;' in card                        # имя экранировано (кавычки в alt)
     assert 'alt="Товар' in card                                 # битое фото → видно название
+    # Фото + название + цена + кнопка — все ведут на товар (не только «Купить»).
+    assert card.count('href="') == 4 and card.count("utm_campaign=cart") == 4, card
     # Относительный /img/… из БД → абсолютный src в письме (почтовик не знает хост сервиса).
     assert img_src("/img/x.png").endswith("/img/x.png") and img_src("/img/x.png").startswith("http")
     assert img_src("https://cdn.example/a.jpg") == "https://cdn.example/a.jpg"
