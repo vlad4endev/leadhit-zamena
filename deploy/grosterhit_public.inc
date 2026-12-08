@@ -22,5 +22,14 @@ location = /wheel-prize  { proxy_pass http://$api_upstream$request_uri; include 
 
 location = /esp/webhook { proxy_pass http://$api_upstream$request_uri; include /etc/nginx/grosterhit_proxy.inc; }
 
-# admin/feeds/kpi/health — только по SSH-туннелю на 127.0.0.1:8000.
+# Вход и админка: как в edge (nginx.npm.conf). Гейт сессии — в app.
+location = /login  { proxy_pass http://$api_upstream$request_uri; include /etc/nginx/grosterhit_proxy.inc; }
+location = /logout { proxy_pass http://$api_upstream$request_uri; include /etc/nginx/grosterhit_proxy.inc; }
+location /admin {
+    client_max_body_size 100m;   # /admin/import-xml
+    proxy_pass http://$api_upstream$request_uri;
+    include /etc/nginx/grosterhit_proxy.inc;
+}
+
+# feeds/kpi/health/demo — наружу не отдаём (туннель на 127.0.0.1:8000).
 location / { return 404; }
