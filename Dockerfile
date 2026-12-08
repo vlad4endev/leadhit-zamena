@@ -9,6 +9,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# Cairo — для cairosvg (SVG-логотип → PNG при upload; почтовики SVG в <img> не рисуют).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libcairo2 libgdk-pixbuf-2.0-0 libffi8 shared-mime-info \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 # Терпеливый pip + опциональное зеркало: если pypi.org недоступен со сборочного хоста
 # (частая картина в РФ-сети — соединение висит на чтении), собрать через зеркало:

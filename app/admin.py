@@ -1188,14 +1188,18 @@ _IMG_SIG = {  # магические байты → допустимые рас�
     b"\x89PNG\r\n\x1a\n": {"png"},
     b"\xff\xd8\xff": {"jpg", "jpeg"},
     b"GIF87a": {"gif"}, b"GIF89a": {"gif"},
-    b"BM": {"bmp"},  # BMP: почтовики его почти не показывают → конвертим в PNG при upload
+    b"BM": {"bmp"},  # BMP/SVG: почтовики почти не показывают → PNG при upload
 }
-_UPLOAD_EXTS = {"png", "jpg", "gif", "webp", "bmp"}
+_UPLOAD_EXTS = {"png", "jpg", "gif", "webp", "bmp", "svg"}
+_RASTERIZE_EXTS = {"bmp", "svg"}  # в письме оставляем только растр
 
 
 def _sniff_image(blob: bytes, ext: str) -> bool:
     if ext == "webp":
         return blob[:4] == b"RIFF" and blob[8:12] == b"WEBP"
+    if ext == "svg":
+        head = blob[3:].lstrip() if blob.startswith(b"\xef\xbb\xbf") else blob.lstrip()
+        return b"<svg" in head[:4096].lower()
     return any(blob.startswith(sig) and ext in exts for sig, exts in _IMG_SIG.items())
 
 
@@ -1215,19 +1219,35 @@ def _bmp_to_png(blob: bytes) -> bytes:
         return out.getvalue()
 
 
+def _svg_to_png(blob: bytes) -> bytes:
+    """SVG → PNG: почтовики режут SVG в <img>; растр ещё и убирает XSS из SVG."""
+    import cairosvg
+    return cairosvg.svg2png(bytestring=blob)
+
+
+def _rasterize_upload(blob: bytes, ext: str) -> tuple[bytes, str]:
+    if ext == "bmp":
+        return _bmp_to_png(blob), "png"
+    if ext == "svg":
+        return _svg_to_png(blob), "png"
+    return blob, ext
+
+
 def _normalize_upload_ext(ext: str) -> str:
     ext = (ext or "").lower()
     if ext in ("jpeg",):
         return "jpg"
     if ext in ("x-ms-bmp", "x-bmp"):
         return "bmp"
+    if ext in ("svg+xml", "svg-xml"):
+        return "svg"
     return ext
 
 
 @router.post("/upload")
 async def upload_image(body: dict) -> dict:
     """Приём картинки как data-URI/base64 → файл в static/uploads → URL для блока. Лимит 3 МБ.
-    BMP принимаем (логотипы из 1С/Windows), но сохраняем как PNG — иначе письмо не покажет."""
+    BMP/SVG принимаем (логотипы), но сохраняем как PNG — иначе письмо не покажет."""
     data = body.get("data") or ""
     m = re.match(r"data:image/(?P<ext>[\w.+-]+);base64,(?P<b64>.*)", data, re.S)
     if m:
@@ -1246,12 +1266,11 @@ async def upload_image(body: dict) -> dict:
         return {"ok": False, "reason": "too large"}
     if not _sniff_image(blob, ext):
         return {"ok": False, "reason": "not an image"}
-    if ext == "bmp":
+    if ext in _RASTERIZE_EXTS:
         try:
-            blob = _bmp_to_png(blob)
-            ext = "png"
-        except Exception:  # noqa: BLE001 — битый BMP / нет Pillow
-            return {"ok": False, "reason": "bmp convert failed"}
+            blob, ext = _rasterize_upload(blob, ext)
+        except Exception:  # noqa: BLE001 — битый файл / нет Pillow|cairosvg
+            return {"ok": False, "reason": f"{ext} convert failed"}
     os.makedirs(_UPLOAD_DIR, exist_ok=True)
     fn = hashlib.sha1(blob).hexdigest()[:16] + "." + ext
     with open(os.path.join(_UPLOAD_DIR, fn), "wb") as fh:
@@ -1985,6 +2004,14 @@ def _demo() -> None:
     png = _bmp_to_png(bmp)
     assert png.startswith(b"\x89PNG") and _sniff_image(png, "png")
     print("admin.bmp_upload OK")
+
+    # SVG → PNG (почтовики + без XSS из script в SVG).
+    assert _normalize_upload_ext("svg+xml") == "svg"
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#a81fcb"/></svg>'
+    assert _sniff_image(svg, "svg") and not _sniff_image(b"<html></html>", "svg")
+    spng = _svg_to_png(svg)
+    assert spng.startswith(b"\x89PNG") and _sniff_image(spng, "png")
+    print("admin.svg_upload OK")
 
 
 if __name__ == "__main__":
