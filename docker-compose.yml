@@ -106,6 +106,7 @@ services:
     volumes:
       - ./deploy/nginx.docker.conf:/etc/nginx/conf.d/default.conf:ro
       - ./deploy/grosterhit_proxy.inc:/etc/nginx/grosterhit_proxy.inc:ro
+      - ./deploy/grosterhit_public.inc:/etc/nginx/grosterhit_public.inc:ro
       # TLS-серты и ACME-webroot — с хоста (certbot живёт на хосте).
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - /var/www/certbot:/var/www/certbot:ro
