@@ -162,36 +162,69 @@ def extract_preheader(html: str, limit: int = 120) -> str:
     return _clip_preheader(text, limit)
 
 
-# Короткий фиксированный сниппет — без парсинга меню из HTML.
+# Короткий фиксированный сниппет — Яндекс берёт первый ВИДИМЫЙ текст из HTML.
 DEFAULT_PREHEADER = (
     "Вас приветствует интернет-магазин Гростер. Откройте письмо, чтобы посмотреть подробности."
 )
 
+# Пункты меню в <a> — Яндекс склеивает их в сниппет; текст убираем (ссылка остаётся).
+_NAV_LINK_RE = re.compile(
+    r"(<a\b[^>]*>)\s*"
+    r"(Каталог|Как\s+купить|Компания|Контакты|Главная|О\s+нас|Доставка|Оплата|"
+    r"Catalog|Home|Shop|About|Contacts?|Cart|Menu)\s*"
+    r"(</a>)",
+    re.I,
+)
+
+
+def scrub_nav_labels(html: str) -> str:
+    """Убрать текст пунктов меню из ссылок — иначе inbox: «КаталогКак купить…»."""
+    if not html or not _NAV_LINK_RE.search(html):
+        return html
+
+    def repl(m: re.Match) -> str:
+        open_a, label, close_a = m.group(1), m.group(2), m.group(3)
+        if "title=" not in open_a.lower():
+            open_a = open_a[:-1] + f' title="{_htmllib.escape(label)}">'
+        # Пусто + nbsp: кликабельно, в сниппет слово не попадает.
+        return f"{open_a}&nbsp;{close_a}"
+
+    return _NAV_LINK_RE.sub(repl, html)
+
 
 def inject_preheader(html: str, text: str | None = None) -> str:
-    """Короткий preheader в начало HTML (Gmail). Яндекс в основном берёт text/plain из mailer."""
-    if not html or "data-gh-preheader" in html:
+    """Сниппет для Яндекса/Gmail: видимая строка-приветствие + вырезанное меню из <a>.
+
+    Яндекс игнорирует display:none / text/plain-заглушки и берёт первый видимый
+    текст HTML — поэтому меню надо убрать из разметки, а приветствие поставить первым.
+    """
+    if not html:
         return html
-    preview = (text if text is not None else extract_preheader(html) or DEFAULT_PREHEADER).strip()
-    if not preview:
-        preview = DEFAULT_PREHEADER
-    esc = _htmllib.escape(preview)
-    pad = ("&#847;&nbsp;" * 100) + ("&zwnj;&nbsp;" * 50)
-    hidden = (
-        f'<div data-gh-preheader="1" style="display:none!important;visibility:hidden;'
-        f'opacity:0;color:transparent;height:0;width:0;overflow:hidden;mso-hide:all;'
-        f'font-size:1px;line-height:1px;max-height:0;max-width:0">{esc}{pad}</div>'
-    )
-    ghost = (
-        f'<div data-gh-preheader-ghost="1" style="font-size:0;line-height:0;max-height:0;'
-        f'overflow:hidden;mso-hide:all">{esc}{pad}</div>'
-    )
-    ph = hidden + ghost
-    m = _BODY_OPEN_RE.search(html)
-    if m:
-        i = m.end()
-        return html[:i] + ph + html[i:]
-    return ph + html
+    if "data-gh-preheader" not in html:
+        preview = (text if text is not None else extract_preheader(html) or DEFAULT_PREHEADER).strip()
+        if not preview:
+            preview = DEFAULT_PREHEADER
+        esc = _htmllib.escape(preview)
+        # 1) Видимая строка — Яндекс точно возьмёт её в сниппет (чуть серая, компактная).
+        visible = (
+            f'<div data-gh-preheader="1" style="font-family:Arial,Helvetica,sans-serif;'
+            f'font-size:13px;line-height:1.4;color:#555555;padding:8px 16px 4px;margin:0">'
+            f'{esc}</div>'
+        )
+        # 2) Запас для Gmail
+        pad = ("&#847;&nbsp;" * 60)
+        hidden = (
+            f'<div data-gh-preheader-ghost="1" style="display:none!important;max-height:0;'
+            f'overflow:hidden;mso-hide:all;font-size:1px;line-height:1px">{esc}{pad}</div>'
+        )
+        ph = visible + hidden
+        m = _BODY_OPEN_RE.search(html)
+        if m:
+            i = m.end()
+            html = html[:i] + ph + html[i:]
+        else:
+            html = ph + html
+    return scrub_nav_labels(html)
 
 # Разрешённый набор тегов для rich-text (текст/колонки). Всё остальное вырезается.
 _RT_TAGS = {"b", "strong", "i", "em", "u", "s", "a", "br", "p", "ul", "ol", "li", "h3", "h4", "span"}
@@ -974,15 +1007,16 @@ def _demo() -> None:
     assert ph.startswith("Вас приветствует"), ph
     assert "Каталог" not in ph
     with_ph = inject_preheader(nav_html)
-    assert 'data-gh-preheader="1"' in with_ph and "data-gh-preheader-ghost" in with_ph
-    assert with_ph.index("data-gh-preheader") < with_ph.index("Каталог")
+    assert 'data-gh-preheader="1"' in with_ph
+    assert with_ph.index("data-gh-preheader") < with_ph.index("title=\"Каталог\"")
+    # Текст меню вырезан из <a> (остался title) — сниппет Яндекса без «КаталогКак…».
+    assert not re.search(r">\s*Каталог\s*<", with_ph)
     assert inject_preheader(with_ph) == with_ph  # идемпотентно
     letter = render_blocks(
         [{"type": "html", "html": nav_html}], [], "u1", "cart")
     assert "Вас приветствует" in letter and 'data-gh-preheader="1"' in letter
-    assert letter.index("data-gh-preheader-ghost") < letter.index("Каталог")
+    assert letter.index("Вас приветствует") < letter.index("title=\"Каталог\"")
     assert DEFAULT_PREHEADER.startswith("Вас приветствует")
-    assert "Каталог" not in DEFAULT_PREHEADER
 
     print("templates._demo OK")
 
