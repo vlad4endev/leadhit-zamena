@@ -931,7 +931,8 @@ async def scenario_test(service: str, body: TestEmail) -> dict:
     blocks = tpl["blocks"] if tpl else DEFAULT_BLOCKS.get(service, [])
     html = render_blocks(blocks, products, "test", service, look)
     mailer = get_mailer()
-    subject = "[ТЕСТ] " + cfg["subject"]
+    # Тема как в боевых письмах — без префикса [ТЕСТ].
+    subject = cfg["subject"]
     if type(mailer).__name__ == "HttpMailer":
         # Через mailer-service шлём СИНХРОННО (/v1/send/sync): тест-кнопка должна показывать
         # реальный результат ESP, а не «queued» (иначе UI пишет «отправлен», а письмо падает в воркере).

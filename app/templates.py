@@ -97,6 +97,93 @@ def absolutize_html_media(html: str) -> str:
     html = _MEDIA_SRC_RE.sub(src_repl, html)
     return _MEDIA_CSS_URL_RE.sub(css_repl, html)
 
+
+# Пункты меню в шапке письма часто слипаются в inbox-превью («КаталогКак купить…»).
+_NAV_LEAD_RE = re.compile(
+    r'^(?:'
+    r'Каталог|Как\s*купить|Компания|Контакты|Главная|О\s*нас|Доставка|Оплата|'
+    r'Catalog|Home|Shop|About|Contact|Cart|Menu'
+    r')+',
+    re.I,
+)
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+_BODY_OPEN_RE = re.compile(r"(<body[^>]*>)", re.I)
+
+
+def _plain_text_for_preheader(html: str) -> str:
+    """Текст письма без тегов — для inbox-snippet."""
+    if not html:
+        return ""
+    s = re.sub(r"(?is)<(script|style|title)[^>]*>.*?</\1>", " ", html)
+    s = _TAG_RE.sub(" ", s)
+    s = _htmllib.unescape(s)
+    return _WS_RE.sub(" ", s).strip()
+
+
+def _strip_nav_lead(text: str) -> str:
+    """Убрать пункты меню в начале («КаталогКак купить…»), в т.ч. без пробелов."""
+    text = text or ""
+    for _ in range(8):
+        nxt = _NAV_LEAD_RE.sub("", text).lstrip(" \t\r\n·•|-–—")
+        if nxt == text:
+            break
+        text = nxt
+    return _WS_RE.sub(" ", text).strip()
+
+
+def _clip_preheader(text: str, limit: int) -> str:
+    text = _WS_RE.sub(" ", (text or "")).strip()
+    if not text:
+        return ""
+    # Не тащим сетку товаров в сниппет («… 71,60 ₽ Купить T2 …»).
+    for stop in (" Купить ", " купить ", "\u00a0₽ "):
+        i = text.find(stop)
+        if i >= 40:
+            text = text[:i].rstrip(" ,.;:—–-")
+            break
+    if len(text) <= limit:
+        return text
+    cut = text[: limit + 1]
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp > 40 else text[:limit]).rstrip(",.;:") + "…"
+
+
+def extract_preheader(html: str, limit: int = 120) -> str:
+    """Первый осмысленный фрагмент тела: меню шапки («Каталог…») отбрасываем."""
+    if not html:
+        return ""
+    # Сначала <p>: обычно это приветствие, а не меню/карточки.
+    for raw in re.findall(r"(?is)<p[^>]*>(.*?)</p>", html):
+        t = _strip_nav_lead(_plain_text_for_preheader(raw))
+        if len(t) >= 40:
+            return _clip_preheader(t, limit)
+    text = _strip_nav_lead(_plain_text_for_preheader(html))
+    return _clip_preheader(text, limit)
+
+
+def inject_preheader(html: str, text: str | None = None) -> str:
+    """Скрытый preheader в начало письма — inbox показывает его вместо меню шапки.
+    Работает и для теста, и для боевых (Gmail/Mail.ru/Яндекс)."""
+    if not html or "data-gh-preheader" in html:
+        return html
+    preview = (text if text is not None else extract_preheader(html)).strip()
+    if not preview:
+        return html
+    # &zwnj;&nbsp; добивают окно сниппета, чтобы «Каталог…» не торчало следом.
+    pad = "&zwnj;&nbsp;" * 40
+    ph = (
+        f'<div data-gh-preheader="1" style="display:none!important;visibility:hidden;'
+        f'opacity:0;color:transparent;height:0;width:0;overflow:hidden;mso-hide:all;'
+        f'font-size:1px;line-height:1px;max-height:0;max-width:0">'
+        f'{_htmllib.escape(preview)}{pad}</div>'
+    )
+    m = _BODY_OPEN_RE.search(html)
+    if m:
+        i = m.end()
+        return html[:i] + ph + html[i:]
+    return ph + html
+
 # Разрешённый набор тегов для rich-text (текст/колонки). Всё остальное вырезается.
 _RT_TAGS = {"b", "strong", "i", "em", "u", "s", "a", "br", "p", "ul", "ol", "li", "h3", "h4", "span"}
 
@@ -279,14 +366,15 @@ def render_email(intro_html: str, products: list[dict], user_id: str,
 
     if minimal:
         rows = "".join(_card(p, campaign, True, lk) for p in products)
-        return (
+        out = (
             f'<div style="font-family:sans-serif;max-width:600px;color:#222">'
             f'{intro_html}<table style="width:100%">{rows}</table>'
             f'<p style="font-size:12px;color:#888;margin-top:16px">'
             f'<a href="{unsub}">{lk["footer"]}</a></p></div>'
         )
+        return inject_preheader(out)
 
-    return (
+    out = (
         f'<div style="font-family:sans-serif;max-width:640px;margin:0 auto;'
         f'border:1px solid #e6ebf3;border-radius:14px;overflow:hidden">'
         f'<div style="background:{lk["brand_color"]};color:#fff;padding:16px 24px;font-weight:700;font-size:18px">'
@@ -296,6 +384,7 @@ def render_email(intro_html: str, products: list[dict], user_id: str,
         f'<div style="background:#f5f7fb;padding:16px 24px;font-size:12px;color:#888">'
         f'<a href="{unsub}" style="color:#888">{lk["footer"]}</a></div></div>'
     )
+    return inject_preheader(out)
 
 
 # ── Конструктор шаблонов: письмо собирается из блоков (per-scenario) ──────────
@@ -691,16 +780,17 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
         b0 = blocks[0] or {}
         raw = b0.get("mjml") or b0.get("html") or ""
         if b0.get("type") == "mjml" or "<mjml" in raw[:2000].lower():
-            return render_mjml(raw, products, user_id, campaign, look)
+            return inject_preheader(render_mjml(raw, products, user_id, campaign, look))
         if b0.get("type") == "html":
-            return render_html_template(raw, products, user_id, campaign, look)
+            return inject_preheader(render_html_template(raw, products, user_id, campaign, look))
     # Импорт, разбитый на секции: все блоки html → склеиваем как есть, без брендовой обёртки
     # (у письма своя шапка/футер). Так «разбито по блокам», а вид остаётся 1-в-1.
     # Склейку прогоняем через Jinja-слой целиком: цикл товаров может быть разрезан на секции,
     # и тогда {% for %} и {% endfor %} лежат в разных блоках — по отдельности не отрендерятся.
     if blocks and all((b or {}).get("type") == "html" for b in blocks):
-        return render_html_template("".join((b.get("html") or "") for b in blocks),
-                                    products, user_id, campaign, look)
+        return inject_preheader(
+            render_html_template("".join((b.get("html") or "") for b in blocks),
+                                 products, user_id, campaign, look))
     # Смешанный шаблон: цикл {% for %}…{% endfor %} разрезан по html-блокам.
     if _html_chunks_need_join(blocks):
         parts = []
@@ -714,10 +804,10 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
         body = render_html_template("".join(parts), products, user_id, campaign, look,
                                     inject=not has_native_products)
         if body.lstrip().lower().startswith(("<!doctype", "<html", "<mjml")):
-            return body
+            return inject_preheader(body)
         out = _wrap_branded(body.replace("{{unsubscribe_url}}", unsub), lk, unsub)
         out = out if has_native_products else _inject_products_if_missing(out, products, campaign, look)
-        return absolutize_html_media(out)
+        return inject_preheader(absolutize_html_media(out))
     parts = []
     for b in blocks:
         html = _wrap_block_box(b or {}, _render_block(b or {}, products, campaign, lk, user_id))
@@ -727,7 +817,7 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
     # Блок «Товары» уже нарисовал сетку — второй раз не вставляем.
     if not has_native_products:
         out = _inject_products_if_missing(out, products, campaign, look)
-    return absolutize_html_media(out)
+    return inject_preheader(absolutize_html_media(out))
 
 
 # Стартовый шаблон сценария (если в БД ничего не сохранено) — повторяет текущие письма.
@@ -864,6 +954,23 @@ def _demo() -> None:
         assert 'src="http://127.0.0.1:8000/uploads/aaaaaaaaaaaaaaaa.png"' in prev
         assert "url(\"http://127.0.0.1:8000/uploads/bbbbbbbbbbbbbbbb.png\")" in absolutize_html_media(
             'background:url("/uploads/bbbbbbbbbbbbbbbb.png")')
+
+    # Inbox-превью: меню шапки не должно быть первым в сниппете.
+    nav_html = (
+        '<body><a>Каталог</a><a>Как купить</a><a>Компания</a><a>Контакты</a>'
+        '<p>Вас приветствует интернет-магазин Гростер. Мы заметили, что вы '
+        "посетили наш сайт.</p></body>"
+    )
+    ph = extract_preheader(nav_html)
+    assert ph.startswith("Вас приветствует"), ph
+    assert "Каталог" not in ph
+    with_ph = inject_preheader(nav_html)
+    assert 'data-gh-preheader="1"' in with_ph
+    assert with_ph.index("data-gh-preheader") < with_ph.index("Каталог")
+    assert inject_preheader(with_ph) == with_ph  # идемпотентно
+    letter = render_blocks(
+        [{"type": "html", "html": nav_html}], [], "u1", "cart")
+    assert "Вас приветствует" in letter and 'data-gh-preheader="1"' in letter
 
     print("templates._demo OK")
 
