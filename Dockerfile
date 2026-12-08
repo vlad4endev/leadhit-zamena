@@ -29,7 +29,8 @@ COPY db ./db
 # Непривилегированный пользователь. Старт через entrypoint: volume uploads
 # может быть root-owned → chown, затем runuser grosterhit.
 RUN useradd --system --uid 10001 grosterhit && chown -R grosterhit /app
-COPY deploy/docker-entrypoint.sh /docker-entrypoint.sh
+# Не из deploy/ — весь deploy/ в .dockerignore (конфиги nginx на хосте).
+COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 
 EXPOSE 8000

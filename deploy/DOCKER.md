@@ -82,6 +82,7 @@ bash deploy/check-mail.sh                                  # SMTP + api→mailer
 Логотипы/иконки конструктора лежат в Docker volume `uploads_data` (`/app/app/static/uploads`).
 Без тома файлы исчезали при каждом `force-recreate api` — в превью битые картинки Telegram/Max.
 После первого деплоя с томом **перезалейте** иконки в конструкторе (старые файлы уже потеряны).
+Entrypoint: `docker-entrypoint.sh` в корне репо (не `deploy/` — тот каталог в `.dockerignore`).
 Миграции применяются **после `git pull`** (до него файла на сервере просто нет) и до пересборки;
 все они идемпотентны, повтор безопасен:
 ```bash
