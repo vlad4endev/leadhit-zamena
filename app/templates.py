@@ -162,55 +162,26 @@ def extract_preheader(html: str, limit: int = 120) -> str:
     return _clip_preheader(text, limit)
 
 
-def plain_alt_from_html(html: str, limit: int = 800) -> str:
-    """text/plain для MIME: Яндекс/Mail часто берут его в сниппет вместо HTML.
-    Без меню шапки («Каталог…») — с приветствия."""
-    preview = extract_preheader(html, limit=140)
-    body = _strip_nav_lead(_plain_text_for_preheader(html))
-    # Убрать повтор preheader в начале полного текста.
-    if preview and body.startswith(preview.rstrip("…")):
-        rest = body[len(preview.rstrip("…")):].lstrip(" .…")
-    else:
-        rest = body
-    # Не тащим километры сетки товаров в plaintext.
-    for stop in (" Купить ", " купить "):
-        i = rest.find(stop)
-        if i > 80:
-            rest = rest[:i].rstrip(" ,.;:")
-            break
-    rest = _WS_RE.sub(" ", rest).strip()
-    if len(rest) > limit:
-        rest = rest[:limit].rsplit(" ", 1)[0] + "…"
-    parts = [p for p in (preview, rest) if p]
-    if not parts:
-        return "Для просмотра письма включите HTML."
-    # Если rest уже начинается с preview — один раз.
-    if len(parts) == 2 and parts[1].startswith(parts[0].rstrip("…")[:40]):
-        return parts[1]
-    return "\n\n".join(parts)
+# Короткий фиксированный сниппет — без парсинга меню из HTML.
+DEFAULT_PREHEADER = (
+    "Вас приветствует интернет-магазин Гростер. Откройте письмо, чтобы посмотреть подробности."
+)
 
 
 def inject_preheader(html: str, text: str | None = None) -> str:
-    """Preheader в самое начало письма — inbox-сниппет вместо «КаталогКак купить…».
-
-    Gmail: display:none. Яндекс/Mail: часто игнорируют none/opacity и берут text/plain
-    (см. plain_alt_from_html в mailer) + font-size:0 без opacity (текст в DOM есть,
-    на экране не виден) + длинный pad.
-    """
+    """Короткий preheader в начало HTML (Gmail). Яндекс в основном берёт text/plain из mailer."""
     if not html or "data-gh-preheader" in html:
         return html
-    preview = (text if text is not None else extract_preheader(html)).strip()
+    preview = (text if text is not None else extract_preheader(html) or DEFAULT_PREHEADER).strip()
     if not preview:
-        return html
+        preview = DEFAULT_PREHEADER
     esc = _htmllib.escape(preview)
     pad = ("&#847;&nbsp;" * 100) + ("&zwnj;&nbsp;" * 50)
-    # 1) классический hidden — Gmail / Apple Mail
     hidden = (
         f'<div data-gh-preheader="1" style="display:none!important;visibility:hidden;'
         f'opacity:0;color:transparent;height:0;width:0;overflow:hidden;mso-hide:all;'
         f'font-size:1px;line-height:1px;max-height:0;max-width:0">{esc}{pad}</div>'
     )
-    # 2) font-size:0 без opacity — Яндекс часто всё же индексирует такой текст
     ghost = (
         f'<div data-gh-preheader-ghost="1" style="font-size:0;line-height:0;max-height:0;'
         f'overflow:hidden;mso-hide:all">{esc}{pad}</div>'
@@ -1010,9 +981,8 @@ def _demo() -> None:
         [{"type": "html", "html": nav_html}], [], "u1", "cart")
     assert "Вас приветствует" in letter and 'data-gh-preheader="1"' in letter
     assert letter.index("data-gh-preheader-ghost") < letter.index("Каталог")
-    plain = plain_alt_from_html(nav_html)
-    assert plain.startswith("Вас приветствует"), plain
-    assert "Каталог" not in plain
+    assert DEFAULT_PREHEADER.startswith("Вас приветствует")
+    assert "Каталог" not in DEFAULT_PREHEADER
 
     print("templates._demo OK")
 
