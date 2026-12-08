@@ -1223,7 +1223,8 @@ async def upload_image(body: dict) -> dict:
     fn = hashlib.sha1(blob).hexdigest()[:16] + "." + ext
     with open(os.path.join(_UPLOAD_DIR, fn), "wb") as fh:
         fh.write(blob)
-    # Абсолютный URL: превью в srcdoc и почтовики не резолвят /admin/uploads/….
+    # Абсолютный публичный URL: путь /admin/uploads/ открыт без сессии (см. admin_gate),
+    # иначе логотип в srcdoc-превью и в письме у получателя отдаёт 401.
     rel = "/admin/uploads/" + fn
     return {"ok": True, "url": app_settings.public_base_url().rstrip("/") + rel}
 

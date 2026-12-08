@@ -29,6 +29,26 @@ def img_src(url: str | None) -> str:
         return app_settings.public_base_url().rstrip("/") + url
     return url
 
+
+# Относительные медиа в готовом HTML (импорт / GrapesJS): srcdoc и почтовик не знают
+# хоста сервиса, а /admin/uploads/… без абсолютного URL даёт битый логотип.
+_REL_MEDIA_SRC_RE = re.compile(
+    r'(?P<attr>\bsrc\s*=\s*)(?P<q>["\'])'
+    r'(?P<path>/(?:admin/uploads|img)/[^"\']*)(?P=q)',
+    re.I,
+)
+
+
+def absolutize_html_media(html: str) -> str:
+    """src=\"/admin/uploads/…\" и src=\"/img/…\" → абсолютный URL публичного хоста."""
+    if not html or ("/admin/uploads/" not in html and "/img/" not in html):
+        return html or ""
+
+    def repl(m: re.Match) -> str:
+        return f'{m.group("attr")}{m.group("q")}{img_src(m.group("path"))}{m.group("q")}'
+
+    return _REL_MEDIA_SRC_RE.sub(repl, html)
+
 # Разрешённый набор тегов для rich-text (текст/колонки). Всё остальное вырезается.
 _RT_TAGS = {"b", "strong", "i", "em", "u", "s", "a", "br", "p", "ul", "ol", "li", "h3", "h4", "span"}
 
@@ -202,6 +222,7 @@ def _cards_table(products: list[dict], campaign: str, lk: dict) -> str:
 def render_email(intro_html: str, products: list[dict], user_id: str,
                  campaign: str, template: str = "default", look: dict | None = None) -> str:
     lk = _look(look)
+    lk["header"] = absolutize_html_media(str(lk.get("header") or ""))
     unsub = f'{unsub_base()}?u={user_id}&c={campaign}'
     minimal = template == "minimal"
 
@@ -497,11 +518,15 @@ def render_html_template(raw: str, products: list[dict], user_id: str, campaign:
     if "{{" in raw or "{%" in raw:
         try:
             out = _jinja_render(raw, products, user_id, campaign)
-            return _inject_products_if_missing(out, products, campaign, look) if inject else out
+            if inject:
+                out = _inject_products_if_missing(out, products, campaign, look)
+            return absolutize_html_media(out)
         except Exception:  # noqa: BLE001 — не Jinja/битый шаблон → безопасный fallback
             pass
     out = raw.replace("{{unsubscribe_url}}", unsub)
-    return _inject_products_if_missing(out, products, campaign, look) if inject else out
+    if inject:
+        out = _inject_products_if_missing(out, products, campaign, look)
+    return absolutize_html_media(out)
 
 
 def render_mjml(source: str, products: list[dict], user_id: str, campaign: str,
@@ -518,7 +543,7 @@ def render_mjml(source: str, products: list[dict], user_id: str, campaign: str,
         i = low.find("<mjml")
         if i == -1:                             # это не MJML (нет <mjml>) — отдаём как HTML
             out = rendered.replace("{{unsubscribe_url}}", f'{unsub_base()}?u={user_id}&c={campaign}')
-            return _inject_products_if_missing(out, products, campaign, look)
+            return absolutize_html_media(_inject_products_if_missing(out, products, campaign, look))
         j = low.rfind("</mjml>")
         mjml_str = rendered[i:(j + 7 if j != -1 else None)]
         try:
@@ -526,7 +551,7 @@ def render_mjml(source: str, products: list[dict], user_id: str, campaign: str,
         except Exception:                       # битая вёрстка → чиним теги и пробуем ещё раз
             res = mrml.to_html(_balance_html(mjml_str))
         out = getattr(res, "content", res)
-        return _inject_products_if_missing(out, products, campaign, look)
+        return absolutize_html_media(_inject_products_if_missing(out, products, campaign, look))
     except Exception as e:  # noqa: BLE001 — показываем причину в превью, не роняем воркер
         return (f'<div style="font-family:sans-serif;padding:24px;color:#b00020;line-height:1.5">'
                 f'<b>Не удалось собрать MJML-шаблон.</b><br>'
@@ -604,6 +629,8 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
                   campaign: str, look: dict | None = None) -> str:
     """Рендер письма из блоков конструктора. Шапка/футер берутся из look (единый бренд)."""
     lk = _look(look)
+    # Шапка «Оформление» может быть HTML с логотипом (<img src="/admin/uploads/…">).
+    lk["header"] = absolutize_html_media(str(lk.get("header") or ""))
     unsub = f'{unsub_base()}?u={user_id}&c={campaign}'
     blocks = blocks or []
     has_native_products = any((b or {}).get("type") == "products" for b in blocks)
@@ -638,7 +665,8 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
         if body.lstrip().lower().startswith(("<!doctype", "<html", "<mjml")):
             return body
         out = _wrap_branded(body.replace("{{unsubscribe_url}}", unsub), lk, unsub)
-        return out if has_native_products else _inject_products_if_missing(out, products, campaign, look)
+        out = out if has_native_products else _inject_products_if_missing(out, products, campaign, look)
+        return absolutize_html_media(out)
     parts = []
     for b in blocks:
         html = _wrap_block_box(b or {}, _render_block(b or {}, products, campaign, lk, user_id))
@@ -646,9 +674,9 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
     body = "".join(parts).replace("{{unsubscribe_url}}", unsub)
     out = _wrap_branded(body, lk, unsub)
     # Блок «Товары» уже нарисовал сетку — второй раз не вставляем.
-    if has_native_products:
-        return out
-    return _inject_products_if_missing(out, products, campaign, look)
+    if not has_native_products:
+        out = _inject_products_if_missing(out, products, campaign, look)
+    return absolutize_html_media(out)
 
 
 # Стартовый шаблон сценария (если в БД ничего не сохранено) — повторяет текущие письма.
@@ -759,6 +787,16 @@ def _demo() -> None:
         [], "u1", "best_offer")
     assert 'src="http' in img_blk and "/admin/uploads/bea59c5cd7d9f217.png" in img_blk, img_blk
     assert 'src="/admin/uploads/' not in img_blk  # не оставляем относительный путь
+
+    # Импортированный HTML с логотипом: относительный src тоже абсолютизируется.
+    logo_html = render_blocks(
+        [{"type": "html",
+          "html": '<img src="/admin/uploads/bea59c5cd7d9f217.png" alt="groster">'}],
+        [], "u1", "postsale")
+    assert 'src="http' in logo_html and 'alt="groster"' in logo_html, logo_html
+    assert 'src="/admin/uploads/' not in logo_html
+    assert absolutize_html_media('<img src="/img/a.png">').startswith('<img src="http')
+    assert absolutize_html_media('<img src="https://cdn/x.png">') == '<img src="https://cdn/x.png">'
 
     print("templates._demo OK")
 

@@ -1925,8 +1925,15 @@ function splitDoc(html){
   const body=doc.body?doc.body.innerHTML:(html||'');
   return {css,body};
 }
+// Относительные /admin/uploads/… и /img/… → абсолютный URL: canvas GrapesJS (about:blank)
+// и предпросмотр иначе показывают битый логотип.
+function absMediaHtml(html){
+  const base=(snippetBase()||location.origin).replace(/\/$/,'');
+  return String(html||'').replace(/\bsrc=(["'])(\/(?:admin\/uploads|img)\/[^"']*)\1/gi,
+    (_,q,path)=>'src='+q+base+path+q);
+}
 function renderGrapes(){
-  const doc=splitDoc(tplBlocks[tplSel].html);
+  const doc=splitDoc(absMediaHtml(tplBlocks[tplSel].html));
   $('tplBody').innerHTML=`
     <div class="gjs-bar">
       <button class="btn" onclick="closeGrapes()">← К блокам</button>

@@ -77,9 +77,14 @@ app.add_middleware(
 
 # Гейт админки: /admin* доступен только с валидной сессией (см. app/auth.py).
 # Пустой ADMIN_PASSWORD → вход отключён, пропускаем всё (дев / за NPM Basic Auth).
+# /admin/uploads/* — публично: логотипы/картинки из конструктора уходят в письма и
+# srcdoc-превью без куки сессии; иначе <img> ломается (401/редирект на /login).
 @app.middleware("http")
 async def admin_gate(request, call_next):
-    if request.url.path.startswith("/admin") and not auth.valid_session(request):
+    path = request.url.path
+    if path.startswith("/admin/uploads/") or path == "/admin/uploads":
+        return await call_next(request)
+    if path.startswith("/admin") and not auth.valid_session(request):
         return auth.unauthorized(request)
     return await call_next(request)
 
