@@ -1188,7 +1188,9 @@ _IMG_SIG = {  # магические байты → допустимые рас�
     b"\x89PNG\r\n\x1a\n": {"png"},
     b"\xff\xd8\xff": {"jpg", "jpeg"},
     b"GIF87a": {"gif"}, b"GIF89a": {"gif"},
+    b"BM": {"bmp"},  # BMP: почтовики его почти не показывают → конвертим в PNG при upload
 }
+_UPLOAD_EXTS = {"png", "jpg", "gif", "webp", "bmp"}
 
 
 def _sniff_image(blob: bytes, ext: str) -> bool:
@@ -1197,19 +1199,44 @@ def _sniff_image(blob: bytes, ext: str) -> bool:
     return any(blob.startswith(sig) and ext in exts for sig, exts in _IMG_SIG.items())
 
 
+def _bmp_to_png(blob: bytes) -> bytes:
+    """BMP → PNG: Gmail/Outlook/Apple Mail не рисуют BMP во вложении/src."""
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(blob)) as im:
+        if im.mode == "P":
+            im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+        elif im.mode == "L":
+            im = im.convert("RGB")
+        elif im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGBA")
+        out = io.BytesIO()
+        im.save(out, format="PNG", optimize=True)
+        return out.getvalue()
+
+
+def _normalize_upload_ext(ext: str) -> str:
+    ext = (ext or "").lower()
+    if ext in ("jpeg",):
+        return "jpg"
+    if ext in ("x-ms-bmp", "x-bmp"):
+        return "bmp"
+    return ext
+
+
 @router.post("/upload")
 async def upload_image(body: dict) -> dict:
-    """Приём картинки как data-URI/base64 → файл в static/uploads → URL для блока. Лимит 3 МБ."""
+    """Приём картинки как data-URI/base64 → файл в static/uploads → URL для блока. Лимит 3 МБ.
+    BMP принимаем (логотипы из 1С/Windows), но сохраняем как PNG — иначе письмо не покажет."""
     data = body.get("data") or ""
     m = re.match(r"data:image/(?P<ext>[\w.+-]+);base64,(?P<b64>.*)", data, re.S)
     if m:
-        ext, raw = m.group("ext").lower(), m.group("b64")
+        ext, raw = _normalize_upload_ext(m.group("ext")), m.group("b64")
     else:
         name = body.get("filename") or ""
-        ext = (name.rsplit(".", 1)[-1] if "." in name else "").lower()
+        ext = _normalize_upload_ext(name.rsplit(".", 1)[-1] if "." in name else "")
         raw = data
-    ext = "jpg" if ext == "jpeg" else ext
-    if ext not in {"png", "jpg", "gif", "webp"}:
+    if ext not in _UPLOAD_EXTS:
         return {"ok": False, "reason": "unsupported type"}
     try:
         blob = base64.b64decode(raw, validate=True)
@@ -1219,6 +1246,12 @@ async def upload_image(body: dict) -> dict:
         return {"ok": False, "reason": "too large"}
     if not _sniff_image(blob, ext):
         return {"ok": False, "reason": "not an image"}
+    if ext == "bmp":
+        try:
+            blob = _bmp_to_png(blob)
+            ext = "png"
+        except Exception:  # noqa: BLE001 — битый BMP / нет Pillow
+            return {"ok": False, "reason": "bmp convert failed"}
     os.makedirs(_UPLOAD_DIR, exist_ok=True)
     fn = hashlib.sha1(blob).hexdigest()[:16] + "." + ext
     with open(os.path.join(_UPLOAD_DIR, fn), "wb") as fh:
@@ -1939,6 +1972,19 @@ def _demo() -> None:
     assert out["prizes"][1].get("respin") is True and out["prizes"][1]["color"] == "#bc39e5"
     assert out["once_days"] == 7 and out["enabled"] is True
     print("admin._normalize_wheel OK")
+
+    # BMP (лого из Windows/1С) принимаем и сохраняем как PNG — почтовики BMP не рисуют.
+    assert _normalize_upload_ext("x-ms-bmp") == "bmp" and _normalize_upload_ext("JPEG") == "jpg"
+    assert _sniff_image(b"BM" + b"\x00" * 20, "bmp")
+    assert not _sniff_image(b"\x00\x00" + b"\x00" * 20, "bmp")
+    # Минимальный 1×1 BMP 24-bit.
+    import struct
+    pixels = b"\xff\x00\x00\x00"  # BGR + pad до 4 байт
+    dib = struct.pack("<IIIHHIIIIII", 40, 1, 1, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+    bmp = b"BM" + struct.pack("<IHHI", 14 + 40 + len(pixels), 0, 0, 14 + 40) + dib + pixels
+    png = _bmp_to_png(bmp)
+    assert png.startswith(b"\x89PNG") and _sniff_image(png, "png")
+    print("admin.bmp_upload OK")
 
 
 if __name__ == "__main__":

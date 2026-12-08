@@ -1767,7 +1767,7 @@ function blkInspector(b,i){
     return `<label class="tf"><span>URL картинки</span>
         <input class="inp" type="text" value="${esc(b.src||'')}" placeholder="Ссылка или загрузите файл ниже" oninput="tplBlocks[${i}].src=this.value;tplTouch()" onchange="renderBuilder()"></label>
       <div class="tf"><span>Файл</span>
-        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="tplfile${i}" style="display:none" onchange="tplUpload(${i},this)">
+        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,.bmp" id="tplfile${i}" style="display:none" onchange="tplUpload(${i},this)">
         <button class="btn" type="button" style="width:100%" onclick="document.getElementById('tplfile${i}').click()">Загрузить изображение</button>
         ${thumb}</div>`
       + inp('alt','Alt-текст',b.alt) + inp('url','Ссылка (необязательно)',b.url)
