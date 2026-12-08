@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import html as _htmllib
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from html.parser import HTMLParser
 
 from app.config import settings
@@ -19,15 +21,210 @@ def unsub_base() -> str:
     return app_settings.public_base_url() + "/unsubscribe"
 
 
-def img_src(url: str | None) -> str:
-    """Ссылка на фото для письма. После warm_products сюда уже приходит абсолютный
-    CDN-URL; /img/… — запасной путь (публичный хост сервиса → редирект)."""
+# Хост для /uploads и /img в превью: в редакторе — origin админки (туннель),
+# в письме — PUBLIC_BASE_URL. Иначе srcdoc тянет картинки с edge, где /admin закрыт.
+_media_base: ContextVar[str | None] = ContextVar("email_media_base", default=None)
+
+
+@contextmanager
+def media_base(base: str | None):
+    token = _media_base.set((base or "").rstrip("/") or None)
+    try:
+        yield
+    finally:
+        _media_base.reset(token)
+
+
+def media_base_url() -> str:
+    from app import app_settings
+    return (_media_base.get() or app_settings.public_base_url()).rstrip("/")
+
+
+def public_media_path(url: str) -> str:
+    """Старые /admin/uploads/… → публичный /uploads/… (edge nginx /admin наружу не отдаёт)."""
     if not url:
         return ""
+    return url.replace("/admin/uploads/", "/uploads/")
+
+
+def img_src(url: str | None) -> str:
+    """Ссылка на фото для письма. После warm_products сюда уже приходит абсолютный
+    CDN-URL; /img/… и /uploads/… — хост из media_base (превью) или PUBLIC_BASE_URL."""
+    if not url:
+        return ""
+    url = public_media_path(url)
     if url.startswith("/"):
-        from app import app_settings
-        return app_settings.public_base_url().rstrip("/") + url
+        return media_base_url() + url
+    # Только наши uploads (не чужой CDN с «/img/» в пути).
+    i = url.find("/uploads/")
+    if i != -1:
+        return media_base_url() + url[i:]
+    from app import app_settings
+    pub = app_settings.public_base_url().rstrip("/")
+    if pub and url.startswith(pub + "/img/"):
+        return media_base_url() + url[len(pub):]
     return url
+
+
+# src="/uploads/…"|"/img/…" и уже абсолютные …/uploads/… → один хост (media_base).
+_MEDIA_SRC_RE = re.compile(
+    r'(?P<attr>\bsrc\s*=\s*)(?P<q>["\'])'
+    r'(?P<url>(?:https?://[^/"\']+)?/(?:admin/uploads|uploads|img)/[^"\']*)(?P=q)',
+    re.I,
+)
+_MEDIA_CSS_URL_RE = re.compile(
+    r'url\((?P<q>["\']?)(?P<url>(?:https?://[^/"\')]+)?/(?:admin/uploads|uploads|img)/[^)"\']+)(?P=q)\)',
+    re.I,
+)
+
+
+def absolutize_html_media(html: str) -> str:
+    """Медиа-URL → абсолютные на media_base; /admin/uploads/ → /uploads/.
+    Чинит иконки Telegram/Max и логотипы в srcdoc-превью и в письме."""
+    if not html:
+        return ""
+    html = html.replace("/admin/uploads/", "/uploads/")
+    if "/uploads/" not in html and "/img/" not in html:
+        return html
+
+    def src_repl(m: re.Match) -> str:
+        return f'{m.group("attr")}{m.group("q")}{img_src(m.group("url"))}{m.group("q")}'
+
+    def css_repl(m: re.Match) -> str:
+        q = m.group("q") or '"'
+        return f"url({q}{img_src(m.group('url'))}{q})"
+
+    html = _MEDIA_SRC_RE.sub(src_repl, html)
+    return _MEDIA_CSS_URL_RE.sub(css_repl, html)
+
+
+# Пункты меню в шапке письма часто слипаются в inbox-превью («КаталогКак купить…»).
+_NAV_LEAD_RE = re.compile(
+    r'^(?:'
+    r'Каталог|Как\s*купить|Компания|Контакты|Главная|О\s*нас|Доставка|Оплата|'
+    r'Catalog|Home|Shop|About|Contact|Cart|Menu'
+    r')+',
+    re.I,
+)
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+_BODY_OPEN_RE = re.compile(r"(<body[^>]*>)", re.I)
+
+
+def _plain_text_for_preheader(html: str) -> str:
+    """Текст письма без тегов — для inbox-snippet."""
+    if not html:
+        return ""
+    s = re.sub(r"(?is)<(script|style|title)[^>]*>.*?</\1>", " ", html)
+    s = _TAG_RE.sub(" ", s)
+    s = _htmllib.unescape(s)
+    return _WS_RE.sub(" ", s).strip()
+
+
+def _strip_nav_lead(text: str) -> str:
+    """Убрать пункты меню в начале («КаталогКак купить…»), в т.ч. без пробелов."""
+    text = text or ""
+    for _ in range(8):
+        nxt = _NAV_LEAD_RE.sub("", text).lstrip(" \t\r\n·•|-–—")
+        if nxt == text:
+            break
+        text = nxt
+    return _WS_RE.sub(" ", text).strip()
+
+
+def _clip_preheader(text: str, limit: int) -> str:
+    text = _WS_RE.sub(" ", (text or "")).strip()
+    if not text:
+        return ""
+    # Не тащим сетку товаров в сниппет («… 71,60 ₽ Купить T2 …»).
+    for stop in (" Купить ", " купить ", "\u00a0₽ "):
+        i = text.find(stop)
+        if i >= 40:
+            text = text[:i].rstrip(" ,.;:—–-")
+            break
+    if len(text) <= limit:
+        return text
+    cut = text[: limit + 1]
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp > 40 else text[:limit]).rstrip(",.;:") + "…"
+
+
+def extract_preheader(html: str, limit: int = 120) -> str:
+    """Первый осмысленный фрагмент тела: меню шапки («Каталог…») отбрасываем."""
+    if not html:
+        return ""
+    # Сначала <p>: обычно это приветствие, а не меню/карточки.
+    for raw in re.findall(r"(?is)<p[^>]*>(.*?)</p>", html):
+        t = _strip_nav_lead(_plain_text_for_preheader(raw))
+        if len(t) >= 40:
+            return _clip_preheader(t, limit)
+    text = _strip_nav_lead(_plain_text_for_preheader(html))
+    return _clip_preheader(text, limit)
+
+
+# Короткий фиксированный сниппет — Яндекс берёт первый ВИДИМЫЙ текст из HTML.
+DEFAULT_PREHEADER = (
+    "Вас приветствует интернет-магазин Гростер. Откройте письмо, чтобы посмотреть подробности."
+)
+
+# Пункты меню в <a> — Яндекс склеивает их в сниппет; текст убираем (ссылка остаётся).
+_NAV_LINK_RE = re.compile(
+    r"(<a\b[^>]*>)\s*"
+    r"(Каталог|Как\s+купить|Компания|Контакты|Главная|О\s+нас|Доставка|Оплата|"
+    r"Catalog|Home|Shop|About|Contacts?|Cart|Menu)\s*"
+    r"(</a>)",
+    re.I,
+)
+
+
+def scrub_nav_labels(html: str) -> str:
+    """Убрать текст пунктов меню из ссылок — иначе inbox: «КаталогКак купить…»."""
+    if not html or not _NAV_LINK_RE.search(html):
+        return html
+
+    def repl(m: re.Match) -> str:
+        open_a, label, close_a = m.group(1), m.group(2), m.group(3)
+        if "title=" not in open_a.lower():
+            open_a = open_a[:-1] + f' title="{_htmllib.escape(label)}">'
+        # Пусто + nbsp: кликабельно, в сниппет слово не попадает.
+        return f"{open_a}&nbsp;{close_a}"
+
+    return _NAV_LINK_RE.sub(repl, html)
+
+
+def inject_preheader(html: str, text: str | None = None) -> str:
+    """Сниппет для Яндекса/Gmail: видимая строка-приветствие + вырезанное меню из <a>.
+
+    Яндекс игнорирует display:none / text/plain-заглушки и берёт первый видимый
+    текст HTML — поэтому меню надо убрать из разметки, а приветствие поставить первым.
+    """
+    if not html:
+        return html
+    if "data-gh-preheader" not in html:
+        preview = (text if text is not None else extract_preheader(html) or DEFAULT_PREHEADER).strip()
+        if not preview:
+            preview = DEFAULT_PREHEADER
+        esc = _htmllib.escape(preview)
+        # 1) Видимая строка — Яндекс точно возьмёт её в сниппет (чуть серая, компактная).
+        visible = (
+            f'<div data-gh-preheader="1" style="font-family:Arial,Helvetica,sans-serif;'
+            f'font-size:13px;line-height:1.4;color:#555555;padding:8px 16px 4px;margin:0">'
+            f'{esc}</div>'
+        )
+        # 2) Запас для Gmail
+        pad = ("&#847;&nbsp;" * 60)
+        hidden = (
+            f'<div data-gh-preheader-ghost="1" style="display:none!important;max-height:0;'
+            f'overflow:hidden;mso-hide:all;font-size:1px;line-height:1px">{esc}{pad}</div>'
+        )
+        ph = visible + hidden
+        m = _BODY_OPEN_RE.search(html)
+        if m:
+            i = m.end()
+            html = html[:i] + ph + html[i:]
+        else:
+            html = ph + html
+    return scrub_nav_labels(html)
 
 # Разрешённый набор тегов для rich-text (текст/колонки). Всё остальное вырезается.
 _RT_TAGS = {"b", "strong", "i", "em", "u", "s", "a", "br", "p", "ul", "ol", "li", "h3", "h4", "span"}
@@ -152,17 +349,20 @@ def _card(p: dict, campaign: str, minimal: bool, lk: dict) -> str:
     name = _esc(_short_name(full_name))
     alt = _esc(full_name)  # полный alt — доступность / если фото 404
     price = _price(p.get("price"))
+    # Вся карточка кликабельна (фото/название/цена/кнопка), не только «Купить».
+    # Отдельные <a> на каждый блок — Outlook плохо переваривает <a> вокруг таблицы.
+    a = f'<a href="{url}" style="color:inherit;text-decoration:none">'
     if minimal:
-        return f'<tr><td style="padding:6px 0"><a href="{url}">{name}</a> — {price}</td></tr>'
+        return f'<tr><td style="padding:6px 0">{a}{name}</a> — {a}{price}</a></td></tr>'
     # Квадрат CARD_IMG×CARD_IMG: разные пропорции фото больше не сдвигают цену/кнопку.
     # object-fit:contain — современные клиенты; Outlook оставит max-height в ячейке фиксированной высоты.
     if p.get("image_url"):
-        img = (f'<img src="{_esc(img_src(p["image_url"]))}" width="{CARD_IMG}" alt="{alt}" '
+        img = (f'{a}<img src="{_esc(img_src(p["image_url"]))}" width="{CARD_IMG}" alt="{alt}" '
                f'style="display:block;margin:0 auto;max-width:{CARD_IMG}px;max-height:{CARD_IMG}px;'
-               f'width:auto;height:auto;object-fit:contain;border:0;border-radius:8px">')
+               f'width:auto;height:auto;object-fit:contain;border:0;border-radius:8px"></a>')
     else:
-        img = (f'<div style="width:{CARD_IMG}px;height:{CARD_IMG}px;margin:0 auto;'
-               f'background:#eef2f8;border-radius:8px"></div>')
+        img = (f'{a}<div style="width:{CARD_IMG}px;height:{CARD_IMG}px;margin:0 auto;'
+               f'background:#eef2f8;border-radius:8px"></div></a>')
     btn = (f'<a href="{url}" style="display:inline-block;background:{lk["brand_color"]};color:#fff;'
            f'text-decoration:none;padding:8px 16px;border-radius:8px;font-size:14px;'
            f'font-weight:600;line-height:1.2">{lk["button"]}</a>')
@@ -177,9 +377,9 @@ def _card(p: dict, campaign: str, minimal: bool, lk: dict) -> str:
         f'<tr><td align="center" valign="top" height="{TITLE_H}" '
         f'style="height:{TITLE_H}px;max-height:{TITLE_H}px;padding:10px 4px 4px;font-weight:600;'
         f'font-size:13px;line-height:1.35;color:#1a1a2e;overflow:hidden;vertical-align:top">'
-        f'{name}</td></tr>'
+        f'{a}{name}</a></td></tr>'
         f'<tr><td align="center" style="padding:2px 0 10px;color:#555;font-size:14px;'
-        f'line-height:1.2;white-space:nowrap">{price}</td></tr>'
+        f'line-height:1.2;white-space:nowrap">{a}{price}</a></td></tr>'
         f'<tr><td align="center" style="padding:0 0 4px">{btn}</td></tr>'
         f'</table></td>'
     )
@@ -202,19 +402,21 @@ def _cards_table(products: list[dict], campaign: str, lk: dict) -> str:
 def render_email(intro_html: str, products: list[dict], user_id: str,
                  campaign: str, template: str = "default", look: dict | None = None) -> str:
     lk = _look(look)
+    lk["header"] = absolutize_html_media(str(lk.get("header") or ""))
     unsub = f'{unsub_base()}?u={user_id}&c={campaign}'
     minimal = template == "minimal"
 
     if minimal:
         rows = "".join(_card(p, campaign, True, lk) for p in products)
-        return (
+        out = (
             f'<div style="font-family:sans-serif;max-width:600px;color:#222">'
             f'{intro_html}<table style="width:100%">{rows}</table>'
             f'<p style="font-size:12px;color:#888;margin-top:16px">'
             f'<a href="{unsub}">{lk["footer"]}</a></p></div>'
         )
+        return inject_preheader(out)
 
-    return (
+    out = (
         f'<div style="font-family:sans-serif;max-width:640px;margin:0 auto;'
         f'border:1px solid #e6ebf3;border-radius:14px;overflow:hidden">'
         f'<div style="background:{lk["brand_color"]};color:#fff;padding:16px 24px;font-weight:700;font-size:18px">'
@@ -224,6 +426,7 @@ def render_email(intro_html: str, products: list[dict], user_id: str,
         f'<div style="background:#f5f7fb;padding:16px 24px;font-size:12px;color:#888">'
         f'<a href="{unsub}" style="color:#888">{lk["footer"]}</a></div></div>'
     )
+    return inject_preheader(out)
 
 
 # ── Конструктор шаблонов: письмо собирается из блоков (per-scenario) ──────────
@@ -497,11 +700,15 @@ def render_html_template(raw: str, products: list[dict], user_id: str, campaign:
     if "{{" in raw or "{%" in raw:
         try:
             out = _jinja_render(raw, products, user_id, campaign)
-            return _inject_products_if_missing(out, products, campaign, look) if inject else out
+            if inject:
+                out = _inject_products_if_missing(out, products, campaign, look)
+            return absolutize_html_media(out)
         except Exception:  # noqa: BLE001 — не Jinja/битый шаблон → безопасный fallback
             pass
     out = raw.replace("{{unsubscribe_url}}", unsub)
-    return _inject_products_if_missing(out, products, campaign, look) if inject else out
+    if inject:
+        out = _inject_products_if_missing(out, products, campaign, look)
+    return absolutize_html_media(out)
 
 
 def render_mjml(source: str, products: list[dict], user_id: str, campaign: str,
@@ -518,7 +725,7 @@ def render_mjml(source: str, products: list[dict], user_id: str, campaign: str,
         i = low.find("<mjml")
         if i == -1:                             # это не MJML (нет <mjml>) — отдаём как HTML
             out = rendered.replace("{{unsubscribe_url}}", f'{unsub_base()}?u={user_id}&c={campaign}')
-            return _inject_products_if_missing(out, products, campaign, look)
+            return absolutize_html_media(_inject_products_if_missing(out, products, campaign, look))
         j = low.rfind("</mjml>")
         mjml_str = rendered[i:(j + 7 if j != -1 else None)]
         try:
@@ -526,7 +733,7 @@ def render_mjml(source: str, products: list[dict], user_id: str, campaign: str,
         except Exception:                       # битая вёрстка → чиним теги и пробуем ещё раз
             res = mrml.to_html(_balance_html(mjml_str))
         out = getattr(res, "content", res)
-        return _inject_products_if_missing(out, products, campaign, look)
+        return absolutize_html_media(_inject_products_if_missing(out, products, campaign, look))
     except Exception as e:  # noqa: BLE001 — показываем причину в превью, не роняем воркер
         return (f'<div style="font-family:sans-serif;padding:24px;color:#b00020;line-height:1.5">'
                 f'<b>Не удалось собрать MJML-шаблон.</b><br>'
@@ -604,6 +811,8 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
                   campaign: str, look: dict | None = None) -> str:
     """Рендер письма из блоков конструктора. Шапка/футер берутся из look (единый бренд)."""
     lk = _look(look)
+    # Шапка «Оформление» может быть HTML с логотипом (<img src="/admin/uploads/…">).
+    lk["header"] = absolutize_html_media(str(lk.get("header") or ""))
     unsub = f'{unsub_base()}?u={user_id}&c={campaign}'
     blocks = blocks or []
     has_native_products = any((b or {}).get("type") == "products" for b in blocks)
@@ -613,16 +822,17 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
         b0 = blocks[0] or {}
         raw = b0.get("mjml") or b0.get("html") or ""
         if b0.get("type") == "mjml" or "<mjml" in raw[:2000].lower():
-            return render_mjml(raw, products, user_id, campaign, look)
+            return inject_preheader(render_mjml(raw, products, user_id, campaign, look))
         if b0.get("type") == "html":
-            return render_html_template(raw, products, user_id, campaign, look)
+            return inject_preheader(render_html_template(raw, products, user_id, campaign, look))
     # Импорт, разбитый на секции: все блоки html → склеиваем как есть, без брендовой обёртки
     # (у письма своя шапка/футер). Так «разбито по блокам», а вид остаётся 1-в-1.
     # Склейку прогоняем через Jinja-слой целиком: цикл товаров может быть разрезан на секции,
     # и тогда {% for %} и {% endfor %} лежат в разных блоках — по отдельности не отрендерятся.
     if blocks and all((b or {}).get("type") == "html" for b in blocks):
-        return render_html_template("".join((b.get("html") or "") for b in blocks),
-                                    products, user_id, campaign, look)
+        return inject_preheader(
+            render_html_template("".join((b.get("html") or "") for b in blocks),
+                                 products, user_id, campaign, look))
     # Смешанный шаблон: цикл {% for %}…{% endfor %} разрезан по html-блокам.
     if _html_chunks_need_join(blocks):
         parts = []
@@ -636,9 +846,10 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
         body = render_html_template("".join(parts), products, user_id, campaign, look,
                                     inject=not has_native_products)
         if body.lstrip().lower().startswith(("<!doctype", "<html", "<mjml")):
-            return body
+            return inject_preheader(body)
         out = _wrap_branded(body.replace("{{unsubscribe_url}}", unsub), lk, unsub)
-        return out if has_native_products else _inject_products_if_missing(out, products, campaign, look)
+        out = out if has_native_products else _inject_products_if_missing(out, products, campaign, look)
+        return inject_preheader(absolutize_html_media(out))
     parts = []
     for b in blocks:
         html = _wrap_block_box(b or {}, _render_block(b or {}, products, campaign, lk, user_id))
@@ -646,9 +857,9 @@ def render_blocks(blocks: list[dict], products: list[dict], user_id: str,
     body = "".join(parts).replace("{{unsubscribe_url}}", unsub)
     out = _wrap_branded(body, lk, unsub)
     # Блок «Товары» уже нарисовал сетку — второй раз не вставляем.
-    if has_native_products:
-        return out
-    return _inject_products_if_missing(out, products, campaign, look)
+    if not has_native_products:
+        out = _inject_products_if_missing(out, products, campaign, look)
+    return inject_preheader(absolutize_html_media(out))
 
 
 # Стартовый шаблон сценария (если в БД ничего не сохранено) — повторяет текущие письма.
@@ -687,6 +898,8 @@ def _demo() -> None:
     assert "71,60\u00a0₽" in card                              # цена с копейками
     assert '&amp; &quot;1&quot;' in card                        # имя экранировано (кавычки в alt)
     assert 'alt="Товар' in card                                 # битое фото → видно название
+    # Фото + название + цена + кнопка — все ведут на товар (не только «Купить»).
+    assert card.count('href="') == 4 and card.count("utm_campaign=cart") == 4, card
     # Относительный /img/… из БД → абсолютный src в письме (почтовик не знает хост сервиса).
     assert img_src("/img/x.png").endswith("/img/x.png") and img_src("/img/x.png").startswith("http")
     assert img_src("https://cdn.example/a.jpg") == "https://cdn.example/a.jpg"
@@ -753,12 +966,57 @@ def _demo() -> None:
     assert no_dupe.count(LOOK_DEFAULTS["button"]) == 3, no_dupe.count(LOOK_DEFAULTS["button"])
     assert no_dupe.count('width="180"') == 3  # ровно 3 карточки, без второго ряда от inject
 
-    # Блок «Картинка» с относительным /admin/uploads/… → абсолютный src (превью srcdoc + письмо).
+    # Блок «Картинка»: старый /admin/uploads/… → публичный /uploads/… + абсолютный хост.
     img_blk = render_blocks(
         [{"type": "image", "src": "/admin/uploads/bea59c5cd7d9f217.png", "alt": "groster"}],
         [], "u1", "best_offer")
-    assert 'src="http' in img_blk and "/admin/uploads/bea59c5cd7d9f217.png" in img_blk, img_blk
-    assert 'src="/admin/uploads/' not in img_blk  # не оставляем относительный путь
+    assert 'src="http' in img_blk and "/uploads/bea59c5cd7d9f217.png" in img_blk, img_blk
+    assert "/admin/uploads/" not in img_blk  # edge /admin наружу не отдаёт
+
+    # Импортированный HTML с логотипом: относительный src тоже абсолютизируется.
+    logo_html = render_blocks(
+        [{"type": "html",
+          "html": '<img src="/admin/uploads/bea59c5cd7d9f217.png" alt="groster">'}],
+        [], "u1", "postsale")
+    assert 'src="http' in logo_html and 'alt="groster"' in logo_html, logo_html
+    assert "/admin/uploads/" not in logo_html and "/uploads/bea59c5cd7d9f217.png" in logo_html
+    assert absolutize_html_media('<img src="/img/a.png">').startswith('<img src="http')
+    assert absolutize_html_media('<img src="https://cdn/x.png">') == '<img src="https://cdn/x.png">'
+    # Уже абсолютный старый URL тоже переписывается на /uploads/.
+    old_abs = absolutize_html_media(
+        '<img src="https://groster.skypath.fun/admin/uploads/bea59c5cd7d9f217.png">')
+    assert "https://groster.skypath.fun/uploads/bea59c5cd7d9f217.png" in old_abs
+    assert "/admin/uploads/" not in old_abs
+    assert public_media_path("/admin/uploads/a.png") == "/uploads/a.png"
+    # Превью по туннелю: media_base подменяет хост иконок (Telegram/Max).
+    with media_base("http://127.0.0.1:8000"):
+        prev = absolutize_html_media(
+            '<img src="/uploads/bea59c5cd7d9f217.png"><img src="https://groster.skypath.fun/uploads/aaaaaaaaaaaaaaaa.png">')
+        assert 'src="http://127.0.0.1:8000/uploads/bea59c5cd7d9f217.png"' in prev
+        assert 'src="http://127.0.0.1:8000/uploads/aaaaaaaaaaaaaaaa.png"' in prev
+        assert "url(\"http://127.0.0.1:8000/uploads/bbbbbbbbbbbbbbbb.png\")" in absolutize_html_media(
+            'background:url("/uploads/bbbbbbbbbbbbbbbb.png")')
+
+    # Inbox-превью: меню шапки не должно быть первым в сниппете.
+    nav_html = (
+        '<body><a>Каталог</a><a>Как купить</a><a>Компания</a><a>Контакты</a>'
+        '<p>Вас приветствует интернет-магазин Гростер. Мы заметили, что вы '
+        "посетили наш сайт.</p></body>"
+    )
+    ph = extract_preheader(nav_html)
+    assert ph.startswith("Вас приветствует"), ph
+    assert "Каталог" not in ph
+    with_ph = inject_preheader(nav_html)
+    assert 'data-gh-preheader="1"' in with_ph
+    assert with_ph.index("data-gh-preheader") < with_ph.index("title=\"Каталог\"")
+    # Текст меню вырезан из <a> (остался title) — сниппет Яндекса без «КаталогКак…».
+    assert not re.search(r">\s*Каталог\s*<", with_ph)
+    assert inject_preheader(with_ph) == with_ph  # идемпотентно
+    letter = render_blocks(
+        [{"type": "html", "html": nav_html}], [], "u1", "cart")
+    assert "Вас приветствует" in letter and 'data-gh-preheader="1"' in letter
+    assert letter.index("Вас приветствует") < letter.index("title=\"Каталог\"")
+    assert DEFAULT_PREHEADER.startswith("Вас приветствует")
 
     print("templates._demo OK")
 

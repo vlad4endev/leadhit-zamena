@@ -931,7 +931,8 @@ async def scenario_test(service: str, body: TestEmail) -> dict:
     blocks = tpl["blocks"] if tpl else DEFAULT_BLOCKS.get(service, [])
     html = render_blocks(blocks, products, "test", service, look)
     mailer = get_mailer()
-    subject = "[ТЕСТ] " + cfg["subject"]
+    # Тема как в боевых письмах — без префикса [ТЕСТ].
+    subject = cfg["subject"]
     if type(mailer).__name__ == "HttpMailer":
         # Через mailer-service шлём СИНХРОННО (/v1/send/sync): тест-кнопка должна показывать
         # реальный результат ESP, а не «queued» (иначе UI пишет «отправлен», а письмо падает в воркере).
@@ -998,11 +999,11 @@ async def put_template_settings(patch: dict) -> dict:
 
 
 @router.get("/template/preview", response_class=HTMLResponse)
-async def template_preview(id: Optional[int] = None, service: str = "best_offer",
+async def template_preview(request: Request, id: Optional[int] = None, service: str = "best_offer",
                            brand_color: Optional[str] = None, header: Optional[str] = None,
                            button: Optional[str] = None, footer: Optional[str] = None) -> str:
     """Предпросмотр письма на реальных товарах. id → конкретный шаблон; иначе активный/дефолт сценария."""
-    from app.templates import DEFAULT_BLOCKS, render_blocks
+    from app.templates import DEFAULT_BLOCKS, media_base, render_blocks
     async with db.pool().acquire() as con:
         look = await app_settings.template_look(con)
         if id is not None:
@@ -1022,13 +1023,15 @@ async def template_preview(id: Optional[int] = None, service: str = "best_offer"
     override = {"brand_color": brand_color, "header": header, "button": button, "footer": footer}
     look = {**look, **{k: v for k, v in override.items() if v}}
     blocks = blocks if blocks else DEFAULT_BLOCKS.get(service, [])
-    return render_blocks(blocks, products, "preview", service, look)
+    # srcdoc грузит <img> с хоста превью (туннель), не с edge — иначе /uploads недоступен до деплоя nginx.
+    with media_base(str(request.base_url)):
+        return render_blocks(blocks, products, "preview", service, look)
 
 
 @router.post("/template/render", response_class=HTMLResponse)
-async def template_render(body: dict) -> str:
+async def template_render(request: Request, body: dict) -> str:
     """Живой рендер письма из блоков конструктора (несохранённых) — для превью в редакторе."""
-    from app.templates import render_blocks
+    from app.templates import media_base, render_blocks
     service = body.get("service", "best_offer")
     blocks = body.get("blocks") or []
     look = body.get("look")
@@ -1039,7 +1042,8 @@ async def template_render(body: dict) -> str:
         sample_n = (int(cfg.get("items_limit") or 30)
                     if service in ("postsale", "best_offer") else 6)
         products = await _sample_products(con, limit=sample_n)
-    return render_blocks(blocks, products, "preview", service, look)
+    with media_base(str(request.base_url)):
+        return render_blocks(blocks, products, "preview", service, look)
 
 
 _TPL_NAMES = {"best_offer": "Best Offer", "cart": "Брошенная корзина", "postsale": "Постпродажа"}
@@ -1188,28 +1192,75 @@ _IMG_SIG = {  # магические байты → допустимые рас�
     b"\x89PNG\r\n\x1a\n": {"png"},
     b"\xff\xd8\xff": {"jpg", "jpeg"},
     b"GIF87a": {"gif"}, b"GIF89a": {"gif"},
+    b"BM": {"bmp"},  # BMP/SVG: почтовики почти не показывают → PNG при upload
 }
+_UPLOAD_EXTS = {"png", "jpg", "gif", "webp", "bmp", "svg"}
+_RASTERIZE_EXTS = {"bmp", "svg"}  # в письме оставляем только растр
 
 
 def _sniff_image(blob: bytes, ext: str) -> bool:
     if ext == "webp":
         return blob[:4] == b"RIFF" and blob[8:12] == b"WEBP"
+    if ext == "svg":
+        head = blob[3:].lstrip() if blob.startswith(b"\xef\xbb\xbf") else blob.lstrip()
+        return b"<svg" in head[:4096].lower()
     return any(blob.startswith(sig) and ext in exts for sig, exts in _IMG_SIG.items())
+
+
+def _bmp_to_png(blob: bytes) -> bytes:
+    """BMP → PNG: Gmail/Outlook/Apple Mail не рисуют BMP во вложении/src."""
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(blob)) as im:
+        if im.mode == "P":
+            im = im.convert("RGBA" if "transparency" in im.info else "RGB")
+        elif im.mode == "L":
+            im = im.convert("RGB")
+        elif im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGBA")
+        out = io.BytesIO()
+        im.save(out, format="PNG", optimize=True)
+        return out.getvalue()
+
+
+def _svg_to_png(blob: bytes) -> bytes:
+    """SVG → PNG: почтовики режут SVG в <img>; растр ещё и убирает XSS из SVG."""
+    import cairosvg
+    return cairosvg.svg2png(bytestring=blob)
+
+
+def _rasterize_upload(blob: bytes, ext: str) -> tuple[bytes, str]:
+    if ext == "bmp":
+        return _bmp_to_png(blob), "png"
+    if ext == "svg":
+        return _svg_to_png(blob), "png"
+    return blob, ext
+
+
+def _normalize_upload_ext(ext: str) -> str:
+    ext = (ext or "").lower()
+    if ext in ("jpeg",):
+        return "jpg"
+    if ext in ("x-ms-bmp", "x-bmp"):
+        return "bmp"
+    if ext in ("svg+xml", "svg-xml"):
+        return "svg"
+    return ext
 
 
 @router.post("/upload")
 async def upload_image(body: dict) -> dict:
-    """Приём картинки как data-URI/base64 → файл в static/uploads → URL для блока. Лимит 3 МБ."""
+    """Приём картинки как data-URI/base64 → файл в static/uploads → URL для блока. Лимит 3 МБ.
+    BMP/SVG принимаем (логотипы), но сохраняем как PNG — иначе письмо не покажет."""
     data = body.get("data") or ""
     m = re.match(r"data:image/(?P<ext>[\w.+-]+);base64,(?P<b64>.*)", data, re.S)
     if m:
-        ext, raw = m.group("ext").lower(), m.group("b64")
+        ext, raw = _normalize_upload_ext(m.group("ext")), m.group("b64")
     else:
         name = body.get("filename") or ""
-        ext = (name.rsplit(".", 1)[-1] if "." in name else "").lower()
+        ext = _normalize_upload_ext(name.rsplit(".", 1)[-1] if "." in name else "")
         raw = data
-    ext = "jpg" if ext == "jpeg" else ext
-    if ext not in {"png", "jpg", "gif", "webp"}:
+    if ext not in _UPLOAD_EXTS:
         return {"ok": False, "reason": "unsupported type"}
     try:
         blob = base64.b64decode(raw, validate=True)
@@ -1219,22 +1270,40 @@ async def upload_image(body: dict) -> dict:
         return {"ok": False, "reason": "too large"}
     if not _sniff_image(blob, ext):
         return {"ok": False, "reason": "not an image"}
+    if ext in _RASTERIZE_EXTS:
+        try:
+            blob, ext = _rasterize_upload(blob, ext)
+        except Exception:  # noqa: BLE001 — битый файл / нет Pillow|cairosvg
+            return {"ok": False, "reason": f"{ext} convert failed"}
     os.makedirs(_UPLOAD_DIR, exist_ok=True)
     fn = hashlib.sha1(blob).hexdigest()[:16] + "." + ext
     with open(os.path.join(_UPLOAD_DIR, fn), "wb") as fh:
         fh.write(blob)
-    # Абсолютный URL: превью в srcdoc и почтовики не резолвят /admin/uploads/….
-    rel = "/admin/uploads/" + fn
-    return {"ok": True, "url": app_settings.public_base_url().rstrip("/") + rel}
+    # Относительный /uploads/…: в GrapesJS/превью по туннелю грузится с origin админки;
+    # при рендере письма absolutize_html_media дописывает PUBLIC_BASE_URL.
+    # Не /admin/… — edge nginx /admin снаружи закрыт (иконки Telegram/Max давали 404).
+    rel = "/uploads/" + fn
+    return {"ok": True, "url": rel, "absolute_url": app_settings.public_base_url().rstrip("/") + rel}
+
+
+_UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{16}\.(png|jpg|gif|webp)$")
+
+
+def serve_upload(name: str) -> Response:
+    """Отдаёт файл из static/uploads. basename + whitelist имени — без обхода каталога."""
+    name = os.path.basename(name or "")
+    if not _UPLOAD_NAME_RE.match(name):
+        return Response(status_code=404)
+    path = os.path.join(_UPLOAD_DIR, name)
+    if not os.path.isfile(path):
+        return Response(status_code=404)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/uploads/{name}")
 async def get_upload(name: str):
-    """Отдаёт загруженную картинку. basename защищает от обхода каталога."""
-    path = os.path.join(_UPLOAD_DIR, os.path.basename(name))
-    if not os.path.isfile(path):
-        return Response(status_code=404)
-    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+    """Алиас под /admin/uploads/… (туннель/старые ссылки). В письмах — /uploads/."""
+    return serve_upload(name)
 
 
 # Вендорные ассеты конструктора писем (GrapesJS и пресет) — самохост, без CDN.
@@ -1938,6 +2007,27 @@ def _demo() -> None:
     assert out["prizes"][1].get("respin") is True and out["prizes"][1]["color"] == "#bc39e5"
     assert out["once_days"] == 7 and out["enabled"] is True
     print("admin._normalize_wheel OK")
+
+    # BMP (лого из Windows/1С) принимаем и сохраняем как PNG — почтовики BMP не рисуют.
+    assert _normalize_upload_ext("x-ms-bmp") == "bmp" and _normalize_upload_ext("JPEG") == "jpg"
+    assert _sniff_image(b"BM" + b"\x00" * 20, "bmp")
+    assert not _sniff_image(b"\x00\x00" + b"\x00" * 20, "bmp")
+    # Минимальный 1×1 BMP 24-bit.
+    import struct
+    pixels = b"\xff\x00\x00\x00"  # BGR + pad до 4 байт
+    dib = struct.pack("<IIIHHIIIIII", 40, 1, 1, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+    bmp = b"BM" + struct.pack("<IHHI", 14 + 40 + len(pixels), 0, 0, 14 + 40) + dib + pixels
+    png = _bmp_to_png(bmp)
+    assert png.startswith(b"\x89PNG") and _sniff_image(png, "png")
+    print("admin.bmp_upload OK")
+
+    # SVG → PNG (почтовики + без XSS из script в SVG).
+    assert _normalize_upload_ext("svg+xml") == "svg"
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#a81fcb"/></svg>'
+    assert _sniff_image(svg, "svg") and not _sniff_image(b"<html></html>", "svg")
+    spng = _svg_to_png(svg)
+    assert spng.startswith(b"\x89PNG") and _sniff_image(spng, "png")
+    print("admin.svg_upload OK")
 
 
 if __name__ == "__main__":

@@ -75,8 +75,14 @@ ls db/migrations                                           # появились 
 # api + workers + mailer: mailer на host-network, без --force-recreate останется старый env/сеть
 docker compose up -d --build --force-recreate api workers mailer
 docker compose -f docker-compose.edge.yml up -d --force-recreate edge   # конфиг смонтирован файлом
+# edge обязан знать location /uploads/ — иначе логотипы/иконки из конструктора в письмах 404
+# standalone (hit.groster.me): docker compose --profile standalone up -d --force-recreate nginx
 bash deploy/check-mail.sh                                  # SMTP + api→mailer + callback
 ```
+Логотипы/иконки конструктора лежат в Docker volume `uploads_data` (`/app/app/static/uploads`).
+Без тома файлы исчезали при каждом `force-recreate api` — в превью битые картинки Telegram/Max.
+После первого деплоя с томом **перезалейте** иконки в конструкторе (старые файлы уже потеряны).
+Entrypoint: `docker-entrypoint.sh` в корне репо (не `deploy/` — тот каталог в `.dockerignore`).
 Миграции применяются **после `git pull`** (до него файла на сервере просто нет) и до пересборки;
 все они идемпотентны, повтор безопасен:
 ```bash

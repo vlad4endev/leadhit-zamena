@@ -16,6 +16,16 @@ from app.config import settings
 from app import store
 
 
+def _plain_alt(subject: str) -> str:
+    """Короткий text/plain для inbox-сниппета (Яндекс/Mail).
+    Не парсим HTML: иначе в превью лезет меню «КаталогКак купить…»."""
+    sub = (subject or "").strip() or "Письмо от Groster.me"
+    return (
+        f"{sub}\n\nВас приветствует интернет-магазин Гростер. "
+        f"Откройте письмо, чтобы посмотреть подробности."
+    )
+
+
 def _provider(cfg: dict) -> str:
     """smtp | sendmail | dev — по конфигу."""
     t = (cfg.get("mail_transport") or "").strip().lower()
@@ -196,7 +206,8 @@ def send_sync(to: str, subject: str, html: str, from_email: str, from_name: str)
         msg["Reply-To"] = from_email
     msg["To"] = to
     msg["Subject"] = subject
-    msg.set_content("Для просмотра письма включите HTML.")
+    # Тема + короткая фраза — не HTML (там меню шапки попадает в сниппет Яндекса).
+    msg.set_content(_plain_alt(subject))
     msg.add_alternative(html, subtype="html")
 
     if mode == "dev":

@@ -44,7 +44,12 @@ def _build_message(to: str, subject: str, html: str,
         msg["Reply-To"] = from_email
     msg["To"] = to
     msg["Subject"] = subject
-    msg.set_content("Для просмотра письма включите HTML.")
+    # Простой сниппет: тема + фраза. Не HTML — иначе Яндекс показывает «Каталог…».
+    sub = (subject or "").strip() or "Письмо от Groster.me"
+    msg.set_content(
+        f"{sub}\n\nВас приветствует интернет-магазин Гростер. "
+        f"Откройте письмо, чтобы посмотреть подробности."
+    )
     msg.add_alternative(html, subtype="html")
     return msg
 
