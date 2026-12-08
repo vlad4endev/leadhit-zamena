@@ -75,6 +75,7 @@ ls db/migrations                                           # появились 
 # api + workers + mailer: mailer на host-network, без --force-recreate останется старый env/сеть
 docker compose up -d --build --force-recreate api workers mailer
 docker compose -f docker-compose.edge.yml up -d --force-recreate edge   # конфиг смонтирован файлом
+# edge обязан знать location /uploads/ — иначе логотипы/иконки из конструктора в письмах 404
 bash deploy/check-mail.sh                                  # SMTP + api→mailer + callback
 ```
 Миграции применяются **после `git pull`** (до него файла на сервере просто нет) и до пересборки;

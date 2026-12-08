@@ -1275,19 +1275,30 @@ async def upload_image(body: dict) -> dict:
     fn = hashlib.sha1(blob).hexdigest()[:16] + "." + ext
     with open(os.path.join(_UPLOAD_DIR, fn), "wb") as fh:
         fh.write(blob)
-    # Абсолютный публичный URL: путь /admin/uploads/ открыт без сессии (см. admin_gate),
-    # иначе логотип в srcdoc-превью и в письме у получателя отдаёт 401.
-    rel = "/admin/uploads/" + fn
+    # Публичный /uploads/… (не /admin/…): edge-nginx /admin наружу не отдаёт →
+    # логотип/иконки в письме и в srcdoc с PUBLIC_BASE_URL иначе 404.
+    rel = "/uploads/" + fn
     return {"ok": True, "url": app_settings.public_base_url().rstrip("/") + rel}
+
+
+_UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{16}\.(png|jpg|gif|webp)$")
+
+
+def serve_upload(name: str) -> Response:
+    """Отдаёт файл из static/uploads. basename + whitelist имени — без обхода каталога."""
+    name = os.path.basename(name or "")
+    if not _UPLOAD_NAME_RE.match(name):
+        return Response(status_code=404)
+    path = os.path.join(_UPLOAD_DIR, name)
+    if not os.path.isfile(path):
+        return Response(status_code=404)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/uploads/{name}")
 async def get_upload(name: str):
-    """Отдаёт загруженную картинку. basename защищает от обхода каталога."""
-    path = os.path.join(_UPLOAD_DIR, os.path.basename(name))
-    if not os.path.isfile(path):
-        return Response(status_code=404)
-    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+    """Алиас под /admin/uploads/… (туннель/старые ссылки). В письмах — /uploads/."""
+    return serve_upload(name)
 
 
 # Вендорные ассеты конструктора писем (GrapesJS и пресет) — самохост, без CDN.

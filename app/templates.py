@@ -19,11 +19,19 @@ def unsub_base() -> str:
     return app_settings.public_base_url() + "/unsubscribe"
 
 
-def img_src(url: str | None) -> str:
-    """Ссылка на фото для письма. После warm_products сюда уже приходит абсолютный
-    CDN-URL; /img/… — запасной путь (публичный хост сервиса → редирект)."""
+def public_media_path(url: str) -> str:
+    """Старые /admin/uploads/… → публичный /uploads/… (edge nginx /admin наружу не отдаёт)."""
     if not url:
         return ""
+    return url.replace("/admin/uploads/", "/uploads/")
+
+
+def img_src(url: str | None) -> str:
+    """Ссылка на фото для письма. После warm_products сюда уже приходит абсолютный
+    CDN-URL; /img/… и /uploads/… — публичный хост сервиса."""
+    if not url:
+        return ""
+    url = public_media_path(url)
     if url.startswith("/"):
         from app import app_settings
         return app_settings.public_base_url().rstrip("/") + url
@@ -31,18 +39,22 @@ def img_src(url: str | None) -> str:
 
 
 # Относительные медиа в готовом HTML (импорт / GrapesJS): srcdoc и почтовик не знают
-# хоста сервиса, а /admin/uploads/… без абсолютного URL даёт битый логотип.
+# хоста сервиса; /admin/uploads/ снаружи закрыт nginx → переписываем в /uploads/.
 _REL_MEDIA_SRC_RE = re.compile(
     r'(?P<attr>\bsrc\s*=\s*)(?P<q>["\'])'
-    r'(?P<path>/(?:admin/uploads|img)/[^"\']*)(?P=q)',
+    r'(?P<path>/(?:admin/uploads|uploads|img)/[^"\']*)(?P=q)',
     re.I,
 )
 
 
 def absolutize_html_media(html: str) -> str:
-    """src=\"/admin/uploads/…\" и src=\"/img/…\" → абсолютный URL публичного хоста."""
-    if not html or ("/admin/uploads/" not in html and "/img/" not in html):
-        return html or ""
+    """src медиа → публичный абсолютный URL; /admin/uploads/ → /uploads/."""
+    if not html:
+        return ""
+    # Уже абсолютные ссылки на старый путь тоже чиним (иначе письмо с PUBLIC_BASE_URL → 404).
+    html = html.replace("/admin/uploads/", "/uploads/")
+    if "/uploads/" not in html and "/img/" not in html:
+        return html
 
     def repl(m: re.Match) -> str:
         return f'{m.group("attr")}{m.group("q")}{img_src(m.group("path"))}{m.group("q")}'
@@ -786,12 +798,12 @@ def _demo() -> None:
     assert no_dupe.count(LOOK_DEFAULTS["button"]) == 3, no_dupe.count(LOOK_DEFAULTS["button"])
     assert no_dupe.count('width="180"') == 3  # ровно 3 карточки, без второго ряда от inject
 
-    # Блок «Картинка» с относительным /admin/uploads/… → абсолютный src (превью srcdoc + письмо).
+    # Блок «Картинка»: старый /admin/uploads/… → публичный /uploads/… + абсолютный хост.
     img_blk = render_blocks(
         [{"type": "image", "src": "/admin/uploads/bea59c5cd7d9f217.png", "alt": "groster"}],
         [], "u1", "best_offer")
-    assert 'src="http' in img_blk and "/admin/uploads/bea59c5cd7d9f217.png" in img_blk, img_blk
-    assert 'src="/admin/uploads/' not in img_blk  # не оставляем относительный путь
+    assert 'src="http' in img_blk and "/uploads/bea59c5cd7d9f217.png" in img_blk, img_blk
+    assert "/admin/uploads/" not in img_blk  # edge /admin наружу не отдаёт
 
     # Импортированный HTML с логотипом: относительный src тоже абсолютизируется.
     logo_html = render_blocks(
@@ -799,9 +811,15 @@ def _demo() -> None:
           "html": '<img src="/admin/uploads/bea59c5cd7d9f217.png" alt="groster">'}],
         [], "u1", "postsale")
     assert 'src="http' in logo_html and 'alt="groster"' in logo_html, logo_html
-    assert 'src="/admin/uploads/' not in logo_html
+    assert "/admin/uploads/" not in logo_html and "/uploads/bea59c5cd7d9f217.png" in logo_html
     assert absolutize_html_media('<img src="/img/a.png">').startswith('<img src="http')
     assert absolutize_html_media('<img src="https://cdn/x.png">') == '<img src="https://cdn/x.png">'
+    # Уже абсолютный старый URL тоже переписывается на /uploads/.
+    old_abs = absolutize_html_media(
+        '<img src="https://groster.skypath.fun/admin/uploads/bea59c5cd7d9f217.png">')
+    assert "https://groster.skypath.fun/uploads/bea59c5cd7d9f217.png" in old_abs
+    assert "/admin/uploads/" not in old_abs
+    assert public_media_path("/admin/uploads/a.png") == "/uploads/a.png"
 
     print("templates._demo OK")
 
