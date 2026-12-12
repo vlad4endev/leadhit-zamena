@@ -1,6 +1,7 @@
 # Совместимость: тот же host-network mailer, что уже в docker-compose.yml.
 # Можно не указывать этот файл: достаточно `docker compose up -d`.
 # В .env: MAILER_HOST_IP=172.18.0.1  (ip -br a | grep '^br-')
+# MAILER_HOST_PORT=18080 — не 8080: на общем хосте этот порт у соседнего проекта.
 
 services:
   api:
@@ -8,14 +9,14 @@ services:
       - "host.docker.internal:${MAILER_HOST_IP:-host-gateway}"
     environment:
       DATABASE_URL: postgresql://grosterhit:${POSTGRES_PASSWORD}@db:5432/grosterhit
-      MAILER_SERVICE_URL: http://host.docker.internal:8080
+      MAILER_SERVICE_URL: http://host.docker.internal:${MAILER_HOST_PORT:-18080}
 
   workers:
     extra_hosts:
       - "host.docker.internal:${MAILER_HOST_IP:-host-gateway}"
     environment:
       DATABASE_URL: postgresql://grosterhit:${POSTGRES_PASSWORD}@db:5432/grosterhit
-      MAILER_SERVICE_URL: http://host.docker.internal:8080
+      MAILER_SERVICE_URL: http://host.docker.internal:${MAILER_HOST_PORT:-18080}
 
   mailer:
     network_mode: host
@@ -23,4 +24,9 @@ services:
       DB_PATH: /data/outbox.db
       API_TOKEN: ${MAILER_SERVICE_TOKEN:-}
       CALLBACK_URL: http://127.0.0.1:${API_HOST_PORT:-8000}/esp/webhook
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+      MAILER_BIND_IP: ${MAILER_HOST_IP:-127.0.0.1}
+      MAILER_HOST_PORT: ${MAILER_HOST_PORT:-18080}
+    command:
+      - sh
+      - -c
+      - exec uvicorn app.main:app --host "$$MAILER_BIND_IP" --port "$$MAILER_HOST_PORT"

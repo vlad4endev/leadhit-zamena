@@ -1825,7 +1825,7 @@ async def selftest(product_id: Optional[str] = None) -> dict:
                 "status": "fail",
                 "detail": murl,
                 "hint": "mailer на host-network не резолвится как «mailer». "
-                        "Нужен http://host.docker.internal:8080 (compose + MAILER_HOST_IP) "
+                        "Нужен http://host.docker.internal:<MAILER_HOST_PORT> (compose + MAILER_HOST_IP) "
                         "и --force-recreate api workers mailer. См. deploy/check-mail.sh.",
             })
         else:
@@ -1903,7 +1903,7 @@ async def selftest(product_id: Optional[str] = None) -> dict:
                     "status": "fail",
                     "detail": f"{murl} — {type(e).__name__}: {e}",
                     "hint": "api не достучался до mailer. Нужны MAILER_HOST_IP=IP br-*, "
-                            "ufw allow с моста на 8080, --force-recreate. "
+                            "MAILER_HOST_PORT (18080, не 8080), --force-recreate. "
                             "bash deploy/check-mail.sh",
                 })
     else:
