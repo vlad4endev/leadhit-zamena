@@ -914,12 +914,21 @@ function recStatusPill(pr){
   return '<span class="pill sent">в наличии</span>';
 }
 async function viewFeeds(){
-  setTitle('Товарные рекомендации','топ-5 по категориям из 1С — что идёт в письма');
+  setTitle('Товарные рекомендации','каталог из фида витрины и топ-5 — что идёт в письма');
   await loadCore();
   const [rec] = await Promise.all([j('/admin/recommendations')]);
   // Каталог целиком — для вкладок «Каталог» и «Без фото».
   const catData = (recView==='catalog' || recView==='nophoto') ? await j('/admin/catalog') : null;
   const oc=cache.integration.onec_configured;
+  const feed=cache.feeds.product_feed||{};
+  const feedFresh=freshInfo(feed.last_ok_at||null);
+  const feedLine=!feed.enabled
+    ? 'автозагрузка фида выключена'
+    : (feed.ok===false
+        ? `фид: ошибка — ${esc(feed.error||'не загрузился')}`
+        : (feed.last_ok_at
+            ? `фид обновлён ${esc(feedFresh.t)}${feedFresh.stale?' · <b style="color:var(--warn)">устарел &gt;24ч</b>':''} · ${num(feed.last_ok_products||feed.products||0)} товаров`
+            : 'фид ещё не загружался — нажмите «Обновить из фида»'));
   const p=(iso)=>{const f=freshInfo(iso);return f;};
   const cat=p(cache.feeds.top5.last_updated);
   const opt=(v,l,c)=>`<option value="${v}" ${c===v?'selected':''}>${l}</option>`;
@@ -1017,10 +1026,11 @@ async function viewFeeds(){
   $('view').innerHTML=`<section>
     <div class="card srcbar">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span class="pill ${oc?'live':'dev'}">${oc?'Источник: 1С':'Источник: push-фиды'}</span>
-        <span class="svc-sub">${oc?esc(cache.integration.onec_base_url||''):'1С не подключена'} · топ-5 обновлён ${esc(cat.t)}${cat.stale?' · <b style="color:var(--warn)">устарел &gt;24ч</b>':''}</span>
+        <span class="pill ${feed.enabled?'live':(oc?'live':'dev')}">${feed.enabled?'Источник: фид':(oc?'Источник: 1С':'Источник: push-фиды')}</span>
+        <span class="svc-sub">${feedLine} · топ-5 обновлён ${esc(cat.t)}${cat.stale?' · <b style="color:var(--warn)">устарел &gt;24ч</b>':''}</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn primary" ${feed.enabled?'':'disabled'} onclick="syncFeed()" title="${esc(feed.url||'')}">Обновить из фида</button>
         <button class="btn" ${oc?'':'disabled'} onclick="syncCatalog()">Синхронизировать из 1С</button>
         <button class="btn" onclick="computeTop5()" title="Автоматически вычислить топ-5 по категориям из истории заказов">Пересчитать топ-5</button>
         <input type="file" id="importFile" accept=".xml,.yml,.json,text/xml,application/xml,application/json" style="display:none" onchange="importFile(this)">
@@ -1058,6 +1068,17 @@ async function viewFeeds(){
     : !rec.category_count?'<section><div class="tablewrap"><div class="empty">Топ-5 не заданы. Импортируйте каталог и нажмите «Пересчитать топ-5», либо синхронизируйте из 1С.</div></div></section>'
     : empty?'<section><div class="tablewrap"><div class="empty">'+(recProblems?'Проблемных позиций нет — весь топ-5 готов к письмам. ✓':'Нет позиций.')+'</div></div></section>'
     : recView==='table'?recTable : recView==='list'?recList : catCards}`;
+}
+async function syncFeed(){
+  toast('Загружаю фид… это может занять минуту');
+  try {
+    const r=await j('/admin/sync-feed',{method:'POST'});
+    if(r.ok){
+      toast(`Фид: ${num(r.synced||0)} товаров, в наличии ${num(r.in_stock||0)}`
+        +(r.marked_out?`, снято с наличия ${num(r.marked_out)}`:''));
+      await loadCore(); viewFeeds();
+    } else toast(`Фид: ${r.reason||'ошибка'}`);
+  } catch(e) { toast(`Фид: ${e.message||e}`); }
 }
 async function syncCatalog(){
   const r=await j('/admin/sync-catalog',{method:'POST'});
@@ -2237,7 +2258,7 @@ async function tplTest(){
 /* Settings */
 function setField(k,v,m){
   const hint = m.restart ? ' <span class="svc-sub">(после перезапуска)</span>' : '';
-  if(m.type==='text')
+  if(m.type==='text' || m.type==='url' || m.type==='csv')
     return `<div class="field"><span class="k">${esc(m.label)}${hint}</span>
       <input class="inp wide" type="text" value="${esc(v)}" onchange="saveSetting('${k}',this.value,'text')"></div>`;
   return `<div class="field"><span class="k">${esc(m.label)}${hint}</span>
@@ -2505,7 +2526,7 @@ async function viewSettings(){
   }
   const s=await j('/admin/settings');
   if(settingsTab==='params'){
-    const groups={attr:'Атрибуция', workers:'Воркеры', onec:'Синхронизация 1С'};
+    const groups={attr:'Атрибуция', workers:'Воркеры', onec:'Синхронизация 1С', feed:'Фид товаров'};
     const byGroup={};
     Object.entries(s.meta).forEach(([k,m])=>(byGroup[m.group]=byGroup[m.group]||[]).push([k,m]));
     const cards=Object.entries(groups).map(([g,title])=>{
@@ -2513,7 +2534,7 @@ async function viewSettings(){
       return f?`<div><div class="eyebrow"><h2>${title}</h2><span class="rule"></span></div><div class="card">${f}</div></div>`:'';
     }).join('');
     $('settingsBody').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${cards}</div>
-      <p class="legend">Интервалы воркеров и синхронизации 1С применяются после перезапуска процесса воркеров, окно атрибуции — сразу.</p>`;
+      <p class="legend">Интервалы воркеров, синхронизации 1С и фида применяются после перезапуска процесса воркеров. URL фида и окно атрибуции — со следующего прогона. Пустое поле URL снимает правку и возвращает адрес из .env.</p>`;
   } else {
     const st=(ok,on,off)=>`<span class="pill ${ok?'live':'dev'}">${ok?esc(on):off}</span>`;
     const ro=s.readonly;

@@ -106,16 +106,17 @@ async def _ensure_categories(con, items: list[dict]) -> None:
         cats.setdefault(p["category_id"], p.get("category_name", p["category_id"]))
     existing = {r["category_id"] for r in await con.fetch("SELECT category_id FROM categories")}
     new = [(cid, name) for cid, name in cats.items() if cid not in existing]
-    if not new:
-        # обновим названия существующих
-        await con.executemany("UPDATE categories SET name=$2 WHERE category_id=$1",
-                              [(c, n) for c, n in cats.items()])
-        return
-    start = (await con.fetchval("SELECT COALESCE(MAX(sort_order), 0) FROM categories")) or 0
-    await con.executemany(
-        "INSERT INTO categories(category_id, name, sort_order) VALUES($1, $2, $3)",
-        [(cid, name, start + i + 1) for i, (cid, name) in enumerate(new)],
-    )
+    if new:
+        start = (await con.fetchval("SELECT COALESCE(MAX(sort_order), 0) FROM categories")) or 0
+        await con.executemany(
+            "INSERT INTO categories(category_id, name, sort_order) VALUES($1, $2, $3)",
+            [(cid, name, start + i + 1) for i, (cid, name) in enumerate(new)],
+        )
+    # Названия уже известных категорий обновляем и когда в фиде появились новые:
+    # иначе переименование доезжает только со второго полного среза.
+    upd = [(cid, name) for cid, name in cats.items() if cid in existing]
+    if upd:
+        await con.executemany("UPDATE categories SET name=$2 WHERE category_id=$1", upd)
 
 
 async def sync_catalog(con, changed_since: str | None = None) -> int:

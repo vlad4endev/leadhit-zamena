@@ -755,8 +755,10 @@ async def activity_log_clear(older_than_days: Optional[int] = None) -> dict:
 @router.get("/feeds-status")
 async def feeds_status() -> dict:
     """Мониторинг актуальности фидов (ТЗ 8.1): свежесть каталога и топ-5, объём данных."""
+    from app import product_feed
     async with db.pool().acquire() as con:
         return {
+            "product_feed": await product_feed.status(con),
             "products": {
                 "count": await con.fetchval("SELECT count(*) FROM products"),
                 "last_updated": _iso(await con.fetchval("SELECT max(updated_at) FROM products")),
@@ -1549,6 +1551,35 @@ async def sync_catalog_now() -> dict:
         details={"synced": n},
     )
     return {"ok": True, "synced": n}
+
+
+@router.post("/sync-feed")
+async def sync_feed_now() -> dict:
+    """Ручная загрузка каталога из YML-фида витрины."""
+    from app import product_feed
+    try:
+        async with db.pool().acquire() as con:
+            result = await product_feed.sync(con)
+    except Exception as e:  # noqa: BLE001
+        await activity_log.write(
+            level="error", source="import", event="feed_sync_failed",
+            message=f"фид товаров: {type(e).__name__}: {e}",
+            details={"error": str(e)[:500]},
+        )
+        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+    if result is None:
+        return {"ok": False, "reason": "URL фида пуст (PRODUCT_FEED_URL)"}
+    return {
+        "ok": True,
+        "synced": result.get("products"),
+        "in_stock": result.get("in_stock"),
+        "marked_out": result.get("marked_out"),
+        "feed_date": result.get("feed_date"),
+        "imported": {
+            "categories": result.get("categories"),
+            "products": result.get("products"),
+        },
+    }
 
 
 @router.post("/import-xml")

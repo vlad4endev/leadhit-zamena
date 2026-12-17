@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     onec_token: str = ""
     onec_sync_tick_sec: int = 86400  # синхронизация каталога раз/сутки
 
+    # YML-фид витрины (AnyQuery). Пустой URL → автозагрузка выключена.
+    product_feed_url: str = "https://groster.me/anyquery"
+    product_feed_tick_sec: int = 21600  # раз в 6 часов; фид на CDN живёт около суток
+
     # Интервалы воркеров (сек) для worker_loop.
     cart_tick_sec: int = 30
     postsale_tick_sec: int = 300
