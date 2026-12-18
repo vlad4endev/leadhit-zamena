@@ -21,6 +21,8 @@ python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env        # заполнить SMTP_* и CALLBACK_URL
 .venv/bin/uvicorn app.main:app --port 8080
 ```
+Локально порт 8080 нормален. На общем сервере mailer слушает только IP docker-моста
+и `MAILER_HOST_PORT` (по умолчанию 18080): 8080 там занят соседним проектом.
 Пустой `SMTP_HOST` и без sendmail → dev-режим: письма только логируются.
 Порт 465 (или `SMTP_SSL=true`) — implicit SSL для ящиков Яндекс/Mail.ru.
 
