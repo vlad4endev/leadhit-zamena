@@ -22,7 +22,7 @@ EDITABLE = {
     "best_offer_tick_sec": ("number", "workers", "Тик Best Offer, сек", True),
     "public_base_url": ("url", "site", "Адрес сервиса (endpoint для сайта)", False),
     "shop_url": ("url", "site", "Адрес магазина (куда ведут письма)", False),
-    "cors_origins": ("csv", "site", "Домены витрины (CORS)", True),
+    "cors_origins": ("csv", "site", "Домены витрины (CORS)", False),
 }
 
 # ── Адреса и домены: один источник для сниппетов, писем и самопроверки ──

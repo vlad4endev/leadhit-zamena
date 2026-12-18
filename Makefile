@@ -30,6 +30,7 @@ test:                      ## Self-check чистой логики всех се
 	$(PY) -m app.cart
 	$(PY) -m app.analytics
 	$(PY) -m app.app_settings
+	$(PY) -m app.main
 	$(PY) -m app.import_xml
 	$(PY) -m app.import_yml
 	$(PY) -m app.images
