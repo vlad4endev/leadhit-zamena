@@ -11,7 +11,7 @@ cp .env.example .env                   # заполнить секреты (см
 Заполнить в `.env` как минимум:
 - `POSTGRES_PASSWORD` — пароль контейнерной БД (обязателен).
 - `CORS_ORIGINS=https://groster.me,https://www.groster.me,https://groster-dev.vertical-tech.ru` — домены витрины, включая тестовый стенд.
-- `PUBLIC_BASE_URL=https://groster.skypath.fun` — домен API (ссылки в письмах, embed).
+- `PUBLIC_BASE_URL=https://hit.groster.me` — домен API (ссылки в письмах, embed).
 - Почта: сервис `mailer` на **host-network** (на VPS bridge часто не ходит в SMTP).
   В `.env` обязателен `MAILER_HOST_IP` — IP моста `br-*` (`ip -br a | grep '^br-'`,
   обычно `172.18.0.1`). SMTP: `SMTP_*` или админка **Настройки → Почта**
@@ -25,9 +25,9 @@ cp .env.example .env                   # заполнить секреты (см
 ## 2. TLS-сертификат (на хосте, один раз)
 nginx-контейнер монтирует серты с хоста (`/etc/letsencrypt`). Выпуск — хостовым certbot:
 ```bash
-sudo certbot certonly --webroot -w /var/www/certbot -d groster.skypath.fun
+sudo certbot certonly --webroot -w /var/www/certbot -d hit.groster.me
 ```
-DNS `groster.skypath.fun` должен указывать на сервер. Авто-продление — хостовым `certbot renew`
+DNS `hit.groster.me` должен указывать на сервер. Авто-продление — хостовым `certbot renew`
 (в cron/timer); nginx перечитает серты при `docker compose exec nginx nginx -s reload`.
 
 ## 3. Запуск
@@ -39,10 +39,10 @@ docker compose ps
 
 ## 4. Проверка
 ```bash
-curl -s https://groster.skypath.fun/track.js | head -1       # единый тег витрины
-curl -s https://groster.skypath.fun/trigger.js | head -1     # сниппет корзины
-curl -s https://groster.skypath.fun/wheel.js | head -1       # виджет колеса
-curl -s https://groster.skypath.fun/health                   # 404 снаружи — так и задумано
+curl -s https://hit.groster.me/track.js | head -1       # единый тег витрины
+curl -s https://hit.groster.me/trigger.js | head -1     # сниппет корзины
+curl -s https://hit.groster.me/wheel.js | head -1       # виджет колеса
+curl -s https://hit.groster.me/health                   # 404 снаружи — так и задумано
 docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health').read())"
 ```
 

@@ -4,7 +4,7 @@
  * клики, история) — только heartbeat «вкладка жива + корзина непуста» (152-ФЗ).
  *
  * Подключение (авто-init из data-атрибутов тега):
- *   <script src="https://groster.skypath.fun/trigger.js" data-interval="45"></script>
+ *   <script src="https://hit.groster.me/trigger.js" data-interval="45"></script>
  *   (endpoint по умолчанию — origin, откуда загрузился сам файл; data-endpoint — только
  *    когда тег и API на разных доменах)
  *
