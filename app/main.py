@@ -68,12 +68,15 @@ _cors_refresh_at = 0.0
 
 
 def origin_allowed(origin: str, raw: str) -> bool:
-    """Пустой список — любой origin (дев). Иначе список из админки плюс витрины выше."""
-    origin = (origin or "").rstrip("/")
-    allowed = [o.strip().rstrip("/") for o in (raw or "").split(",") if o.strip()]
+    """Пустой список — любой origin (дев). Иначе список из админки плюс витрины выше.
+
+    Сравниваем scheme://host: путь в сохранённом адресе («/e») браузер в Origin не кладёт.
+    """
+    origin = app_settings.normalize_origin(origin)
+    allowed = [o for o in (app_settings.normalize_origin(p) for p in (raw or "").split(",")) if o]
     if not allowed:
         return True
-    return origin in allowed or origin in STOREFRONT_ORIGINS
+    return bool(origin) and (origin in allowed or origin in STOREFRONT_ORIGINS)
 
 
 async def _refresh_site_cache() -> None:
@@ -144,6 +147,14 @@ def _demo() -> None:
     assert origin_allowed("https://groster.me", listed)
     assert origin_allowed("https://groster-dev.vertical-tech.ru", listed)
     assert origin_allowed("https://groster-dev.vertical-tech.ru/", listed)
+    # Хвост пути в сохранённом списке не должен отрезать настоящий Origin браузера.
+    assert origin_allowed(
+        "https://groster-dev.vertical-tech.ru",
+        "https://groster-dev.vertical-tech.ru/e, https://www.groster-dev.vertical-tech.ru",
+    )
+    assert app_settings.normalize_origin_list(
+        "https://groster-dev.vertical-tech.ru/e, https://www.groster-dev.vertical-tech.ru"
+    ) == "https://groster-dev.vertical-tech.ru,https://www.groster-dev.vertical-tech.ru"
     assert not origin_allowed("https://evil.example", listed)
     print("main._demo OK")
 
