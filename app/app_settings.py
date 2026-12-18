@@ -17,6 +17,8 @@ from app.config import settings
 EDITABLE = {
     "attribution_window_hours": ("number", "attr", "Окно атрибуции, часов", False),
     "onec_sync_tick_sec": ("number", "onec", "Синхронизация каталога 1С, сек", True),
+    "product_feed_url": ("url", "feed", "URL фида товаров (YML)", False),
+    "product_feed_tick_sec": ("number", "feed", "Обновление фида, сек", True),
     "cart_tick_sec": ("number", "workers", "Тик корзины, сек", True),
     "postsale_tick_sec": ("number", "workers", "Тик постпродажи, сек", True),
     "attribution_tick_sec": ("number", "workers", "Тик атрибуции, сек", True),

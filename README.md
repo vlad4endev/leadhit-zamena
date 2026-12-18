@@ -19,6 +19,7 @@ app/
   feeds.py       приём фидов: categories/products/top5/subscribers/orders
   import_xml.py  импорт каталога/топ-5/подписчиков из XML-файла (админка); диспетчер формата
   import_yml.py  импорт каталога из YML (Yandex Market Language) — стандартной выгрузки витрины
+  product_feed.py автозагрузка каталога из YML-фида витрины (по умолчанию /anyquery)
   mailer.py      Mailer (абстракция) + LogMailer (dev); реальный ESP — одна реализация
   templates.py   общий email-макет (товарный блок + UTM + отписка)
   postsale.py    Сервис 3 — Постпродажа (delayed-job +7д)
@@ -117,8 +118,13 @@ Self-check логики: `node scripts/test_trigger.js`.
   клиент в `app/onec.py`, включается `ONEC_BASE_URL`. Push сервер-сервер `PUT /feeds/orders`.
   И `POST /order` со страницы «спасибо» (`groster.order()`): единственный путь, не требующий
   ничего от 1С. Статусом заказа владеет 1С — существующий заказ витрина не переписывает.
-- **Каталог, топ-5, подписчики**: импорт **файлом** (загрузка в админке `/admin` →
-  «Импорт из файла») — заменяет живой `/catalog` из 1С. Принимаются свой XML
+- **Каталог**: воркеры сами тянут YML-фид витрины (`PRODUCT_FEED_URL`, по умолчанию
+  `https://groster.me/anyquery`) раз в `PRODUCT_FEED_TICK_SEC` (6 часов) и при старте.
+  `offer id` становится `product_id` (тот же uuid, что `data-id` карточки на groster.me).
+  Товары, пропавшие из свежего фида, помечаются «нет в наличии» и из писем выпадают;
+  слишком короткий фид (обрыв выгрузки) каталог не трогает. Ручной прогон —
+  кнопка «Обновить из фида» в админке или `python scripts/run_worker.py product_feed`.
+  Тот же каталог можно залить **файлом** (`/admin` → «Импорт из файла»). Принимаются свой XML
   ([db/import_contract.md](db/import_contract.md), [пример](db/import_sample.xml),
   парсер `app/import_xml.py`), стандартный **YML** Яндекс.Маркета (`app/import_yml.py`,
   формат определяется по корню файла) и JSON-выгрузка витрины (`app/import_json.py`).

@@ -14,11 +14,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import activity_log, analytics, app_settings, best_offer, cart, db, onec, postsale  # noqa: E402
+from app import (  # noqa: E402
+    activity_log, analytics, app_settings, best_offer, cart, db, onec, postsale, product_feed,
+)
 
 # Источник в activity_log: сценарии пишем своим source, остальное — worker.
 _SOURCE = {"cart": "cart", "postsale": "postsale", "best_offer": "best_offer",
-           "attribution": "worker", "catalog_1c": "onec"}
+           "attribution": "worker", "catalog_1c": "onec", "product_feed": "import"}
 
 
 async def _loop(name: str, interval: int, fn) -> None:
@@ -48,15 +50,20 @@ async def main() -> None:
     async with db.pool().acquire() as con:
         cfg = await app_settings.get(con)
         await onec.load_overrides(con)  # base_url/token из админки (app_config) поверх .env
+        await product_feed.load_overrides(con)
+    feed_tick = max(product_feed.MIN_TICK_SEC, int(cfg["product_feed_tick_sec"]))
     print("worker_loop: старт "
           f"(cart={cfg['cart_tick_sec']}s, postsale={cfg['postsale_tick_sec']}s, "
-          f"attribution={cfg['attribution_tick_sec']}s, best_offer={cfg['best_offer_tick_sec']}s)")
+          f"attribution={cfg['attribution_tick_sec']}s, best_offer={cfg['best_offer_tick_sec']}s, "
+          f"product_feed={feed_tick}s)")
     await activity_log.write(
         level="info", source="worker", event="worker_start",
         message="воркеры запущены",
         details={"cart_tick_sec": cfg["cart_tick_sec"], "postsale_tick_sec": cfg["postsale_tick_sec"],
                  "attribution_tick_sec": cfg["attribution_tick_sec"],
                  "best_offer_tick_sec": cfg["best_offer_tick_sec"],
+                 "product_feed_tick_sec": feed_tick,
+                 "product_feed": product_feed.configured(),
                  "onec": onec.configured()},
     )
     # Чистим старые диагностические записи при старте (retention).
@@ -67,6 +74,7 @@ async def main() -> None:
         _loop("postsale", cfg["postsale_tick_sec"], postsale.run_due),
         _loop("attribution", cfg["attribution_tick_sec"], analytics.run_attribution),
         _loop("best_offer", cfg["best_offer_tick_sec"], best_offer.run_batch),
+        _loop("product_feed", feed_tick, product_feed.sync),
     ]
     if onec.configured():  # синхронизация каталога из 1С (pull)
         loops.append(_loop("catalog_1c", cfg["onec_sync_tick_sec"], onec.sync_catalog))

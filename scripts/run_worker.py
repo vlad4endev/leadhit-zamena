@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import analytics, best_offer, cart, db, postsale
+from app import analytics, best_offer, cart, db, postsale, product_feed
 
 
 async def main(service: str) -> None:
@@ -29,6 +29,9 @@ async def main(service: str) -> None:
             elif service == "attribution":
                 n = await analytics.run_attribution(con)
                 print(f"attribution: linked={n}")
+            elif service == "product_feed":
+                result = await product_feed.sync(con)
+                print(f"product_feed: {result}")
             else:
                 raise SystemExit(f"unknown service: {service}")
     finally:

@@ -33,6 +33,7 @@ test:                      ## Self-check чистой логики всех се
 	$(PY) -m app.main
 	$(PY) -m app.import_xml
 	$(PY) -m app.import_yml
+	$(PY) -m app.product_feed
 	$(PY) -m app.images
 	node scripts/test_trigger.js && node scripts/test_track.js && node scripts/test_wheel.js
 
