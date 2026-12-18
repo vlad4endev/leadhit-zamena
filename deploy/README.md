@@ -13,7 +13,7 @@
    python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
    cp .env.example .env   # заполнить DATABASE_URL, SMTP_*, интервалы,
                           # CORS_ORIGINS (домены витрины groster.me),
-                          # PUBLIC_BASE_URL=https://groster.skypath.fun (домен API — ссылки в письмах)
+                          # PUBLIC_BASE_URL=https://hit.groster.me (домен API — ссылки в письмах)
    ```
 2. Создать системного пользователя (без логина):
    ```bash
@@ -43,10 +43,10 @@ sudo systemctl stop grosterhit-workers       # мягкая остановка �
 sudo cp deploy/grosterhit_proxy.inc /etc/nginx/grosterhit_proxy.inc
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/grosterhit
 sudo ln -s /etc/nginx/sites-available/grosterhit /etc/nginx/sites-enabled/
-sudo certbot certonly --webroot -w /var/www/certbot -d groster.skypath.fun   # TLS-сертификат
+sudo certbot certonly --webroot -w /var/www/certbot -d hit.groster.me   # TLS-сертификат
 sudo nginx -t && sudo systemctl reload nginx
 ```
-Публичный домен API — `groster.skypath.fun` (embed сниппета + ссылки в письмах). Отправка
+Публичный домен API — `hit.groster.me` (embed сниппета + ссылки в письмах). Отправка
 писем идёт с `mail.groster.me` (DKIM/SPF/DMARC) — это разные домены.
 Чеклист sendmail + DNS (SPF/DKIM/DMARC): [MAIL_DNS.md](MAIL_DNS.md).
 

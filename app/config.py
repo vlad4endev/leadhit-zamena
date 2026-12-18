@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     cors_origins: str = ""
 
     # Публичный адрес СЕРВИСА (ссылки отписки, сниппет в админке). Без хвостового /.
-    public_base_url: str = "https://groster.skypath.fun"
+    public_base_url: str = "https://hit.groster.me"
 
     # Адрес МАГАЗИНА — куда ведут кнопки «в магазин» в письмах. Отдельно от сервиса:
     # домен витрины меняется независимо, а вести покупателя на домен рассылок нельзя.

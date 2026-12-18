@@ -4,7 +4,7 @@
 **сообщать нам четыре события** (корзина изменилась, пользователь залогинился, пользователь дал
 email + согласие, заказ оформлен). Остальное — на нашей стороне.
 
-- Адрес сервиса (endpoint): `https://groster.skypath.fun` — задаётся в админке
+- Адрес сервиса (endpoint): `https://hit.groster.me` — задаётся в админке
   («Интеграция» → «Адреса и домены»); оттуда же он попадает в код ниже, в ссылку отписки в
   письмах и в проверку подключения. Скриптам адрес отдельно передавать не нужно: `trigger.js`
   и `wheel.js` берут его из своего же `src` (переопределяется атрибутом `data-endpoint`).
@@ -75,7 +75,7 @@ email + согласие, заказ оформлен). Остальное — �
 <script>
   window.grConfig = { clid: 'groster', wheel: true };
   (function(){ var s=document.createElement('script'); s.async=true;
-    s.src='https://groster.skypath.fun/track.js?ver='+Math.floor(Date.now()/1e8);
+    s.src='https://hit.groster.me/track.js?ver='+Math.floor(Date.now()/1e8);
     var f=document.getElementsByTagName('script')[0]; f.parentNode.insertBefore(s,f); })();
 </script>
 ```
@@ -293,7 +293,7 @@ window.grConfig = { clid: 'groster', wheel: { delay: 15, onceDays: 7 } };
 лимит (удобно при отладке).
 
 **B. Баннер в контенте** — готовый самодостаточный блок: откройте
-`https://groster.skypath.fun/wheel-banner`, скопируйте разметку между комментариями
+`https://hit.groster.me/wheel-banner`, скопируйте разметку между комментариями
 `↓↓↓ БАННЕР ↓↓↓` … `↑↑↑ /БАННЕР ↑↑↑` вместе с `<style>`. Клик по баннеру открывает попап:
 ```js
 document.getElementById('grwBanner').addEventListener('click', function (e) {
@@ -304,7 +304,7 @@ document.getElementById('grwBanner').addEventListener('click', function (e) {
 });
 ```
 
-**C. Отдельная страница** — ссылка на `https://groster.skypath.fun/wheel` (ничего вставлять не
+**C. Отдельная страница** — ссылка на `https://hit.groster.me/wheel` (ничего вставлять не
 надо).
 
 ---
@@ -314,7 +314,7 @@ document.getElementById('grwBanner').addEventListener('click', function (e) {
 Если нужен полный контроль и не нужны авто-захват email / dataLayer / колесо:
 
 ```html
-<script src="https://groster.skypath.fun/trigger.js" data-interval="45"></script>
+<script src="https://hit.groster.me/trigger.js" data-interval="45"></script>
 ```
 
 Тег инициализируется сам, адрес сервиса берётся из его же `src` — дублировать его в

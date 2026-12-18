@@ -7,7 +7,7 @@
  *   <script>
  *     window.grConfig = { clid: 'ВАШ_ID', wheel: true };
  *     (function(){ var s=document.createElement('script'); s.async=true;
- *       s.src='https://groster.skypath.fun/track.js?ver='+Math.floor(Date.now()/1e8);
+ *       s.src='https://hit.groster.me/track.js?ver='+Math.floor(Date.now()/1e8);
  *       var f=document.getElementsByTagName('script')[0]; f.parentNode.insertBefore(s,f); })();
  *   </script>
  *
@@ -196,9 +196,18 @@
 
   // Endpoint = origin самого track.js (как LeadHIT берёт track.leadhit.io). Явный
   // grConfig.endpoint важнее — на случай, если тег и API на разных доменах.
+  // Старый хост в уже вставленном теге не используем: wheel-config и пинги идут на текущий.
+  var CANONICAL = 'https://hit.groster.me';
   function selfEndpoint() {
-    if (cfg.endpoint) return String(cfg.endpoint).replace(/\/+$/, '');
-    try { return SELF ? new URL(SELF.src).origin : ''; } catch (e) { return ''; }
+    var endpoint = '';
+    if (cfg.endpoint) endpoint = String(cfg.endpoint).replace(/\/+$/, '');
+    else {
+      try { endpoint = SELF ? new URL(SELF.src).origin : ''; } catch (e) { endpoint = ''; }
+    }
+    try {
+      if (endpoint && new URL(endpoint).hostname === 'groster.skypath.fun') return CANONICAL;
+    } catch (e) { /* кривой endpoint — отдаём как есть */ }
+    return endpoint;
   }
   var ENDPOINT = selfEndpoint();
 

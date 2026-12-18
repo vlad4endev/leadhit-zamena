@@ -77,7 +77,7 @@ delayed-job; атрибуция — по расписанию.
 ROADMAP 3.1): один таймер + один POST `/cart-ping`, без сбора поведения (152-ФЗ).
 Встраивание на groster.me:
 ```html
-<script src="https://groster.skypath.fun/trigger.js" data-interval="45"></script>
+<script src="https://hit.groster.me/trigger.js" data-interval="45"></script>
 <script>
   // на каждое изменение корзины:
   groster.cart([{ product_id: 'A1', qty: 1 }]);   // обязателен только product_id
