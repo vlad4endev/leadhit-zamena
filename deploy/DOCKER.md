@@ -10,7 +10,7 @@ cp .env.example .env                   # заполнить секреты (см
 ```
 Заполнить в `.env` как минимум:
 - `POSTGRES_PASSWORD` — пароль контейнерной БД (обязателен).
-- `CORS_ORIGINS=https://groster.me,https://www.groster.me` — домены витрины.
+- `CORS_ORIGINS=https://groster.me,https://www.groster.me,https://groster-dev.vertical-tech.ru` — домены витрины, включая тестовый стенд.
 - `PUBLIC_BASE_URL=https://groster.skypath.fun` — домен API (ссылки в письмах, embed).
 - Почта: сервис `mailer` на **host-network** (на VPS bridge часто не ходит в SMTP).
   В `.env` обязателен `MAILER_HOST_IP` — IP моста `br-*` (`ip -br a | grep '^br-'`,

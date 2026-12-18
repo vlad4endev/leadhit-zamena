@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlsplit
 
 from app.config import settings
 
@@ -22,7 +23,7 @@ EDITABLE = {
     "best_offer_tick_sec": ("number", "workers", "Тик Best Offer, сек", True),
     "public_base_url": ("url", "site", "Адрес сервиса (endpoint для сайта)", False),
     "shop_url": ("url", "site", "Адрес магазина (куда ведут письма)", False),
-    "cors_origins": ("csv", "site", "Домены витрины (CORS)", True),
+    "cors_origins": ("csv", "site", "Домены витрины (CORS)", False),
 }
 
 # ── Адреса и домены: один источник для сниппетов, писем и самопроверки ──
@@ -137,11 +138,47 @@ async def set_wheel_config(con, cfg: dict) -> None:
         json.dumps(cfg))
 
 
+def normalize_origin(value: str) -> str:
+    """Origin как его шлёт браузер: scheme://host[:port]. Путь и слэш на конце отбрасываем.
+
+    Иначе «https://стенд/e» в поле CORS зеленеет в самопроверке и не пускает реальный сайт.
+    """
+    raw = (value or "").strip()
+    if "://" not in raw:
+        return ""
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    default = 443 if parts.scheme == "https" else 80
+    port = f":{parts.port}" if parts.port and parts.port != default else ""
+    return f"{parts.scheme}://{parts.hostname.lower()}{port}"
+
+
+def normalize_origin_list(raw: str) -> str:
+    seen: list[str] = []
+    for piece in (raw or "").split(","):
+        origin = normalize_origin(piece)
+        if origin and origin not in seen:
+            seen.append(origin)
+    return ",".join(seen)
+
+
 async def set_many(con, patch: dict) -> None:
     """Сохранить настройки. Приводим типы по EDITABLE, чужие ключи игнорируем."""
     for key, val in patch.items():
         meta = EDITABLE.get(key)
         if not meta:
+            continue
+        if key == "cors_origins":
+            val = normalize_origin_list(str(val or ""))
+            if not val:
+                await con.execute("DELETE FROM app_config WHERE key = $1", key)
+                continue
+            await con.execute(
+                """INSERT INTO app_config(key, value) VALUES($1, $2::jsonb)
+                   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""",
+                key, json.dumps(val),
+            )
             continue
         if meta[0] in ("url", "csv"):
             val = str(val or "").strip().rstrip("/")

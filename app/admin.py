@@ -1760,13 +1760,20 @@ async def selftest(product_id: Optional[str] = None) -> dict:
                     "прокси. Нужна интегратору — добавьте /demo в deploy/nginx.npm.conf.",
         })
 
-    origins = [o.strip() for o in site["cors_origins"].split(",") if o.strip()]
+    raw_origins = site["cors_origins"]
+    cleaned = app_settings.normalize_origin_list(raw_origins)
+    origins = [o for o in cleaned.split(",") if o]
+    dirty = [p.strip() for p in raw_origins.split(",")
+             if p.strip() and app_settings.normalize_origin(p) not in ("", p.strip().rstrip("/"))]
     checks.append({
         "id": "cors", "t": "Домены сайта в CORS",
-        "status": "ok" if origins else "warn",
+        "status": "warn" if dirty else ("ok" if origins else "warn"),
         "detail": ", ".join(origins) if origins else "разрешены любые домены (*)",
-        "hint": "" if origins else "Работать будет, но лучше перечислить домены витрины в "
-                                   "карточке «Адреса и домены» — тогда события примем только с них.",
+        "hint": (f"В поле был путь ({', '.join(dirty)}). Браузер шлёт только домен — "
+                 "сохраните адреса ещё раз, путь срежется сам.")
+                if dirty else (
+                    "" if origins else "Работать будет, но лучше перечислить домены витрины в "
+                    "карточке «Адреса и домены» — тогда события примем только с них."),
     })
 
     # Главная проверка глазами браузера: preflight с домена витрины на приём событий.
