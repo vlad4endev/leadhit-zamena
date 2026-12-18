@@ -1767,7 +1767,7 @@ function blkInspector(b,i){
     return `<label class="tf"><span>URL картинки</span>
         <input class="inp" type="text" value="${esc(b.src||'')}" placeholder="Ссылка или загрузите файл ниже" oninput="tplBlocks[${i}].src=this.value;tplTouch()" onchange="renderBuilder()"></label>
       <div class="tf"><span>Файл</span>
-        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" id="tplfile${i}" style="display:none" onchange="tplUpload(${i},this)">
+        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,.bmp,image/svg+xml,.svg" id="tplfile${i}" style="display:none" onchange="tplUpload(${i},this)">
         <button class="btn" type="button" style="width:100%" onclick="document.getElementById('tplfile${i}').click()">Загрузить изображение</button>
         ${thumb}</div>`
       + inp('alt','Alt-текст',b.alt) + inp('url','Ссылка (необязательно)',b.url)
@@ -1798,7 +1798,7 @@ const CE_SNIP={
     text:{l:'Текст',t:'Абзац текста',s:'<mj-text font-size="15px" line-height="1.55" color="#333333">Текст письма</mj-text>\n'},
     button:{l:'Кнопка',t:'Кнопка-ссылка',s:'<mj-button href="https://groster.me" background-color="#a81fcb" border-radius="8px">Перейти</mj-button>\n'},
     image:{l:'Картинка',t:'Изображение',s:'<mj-image src="https://" alt="" href="" />\n'},
-    products:{l:'Товары',t:'Цикл по товарам сценария — подставляются при отправке',s:'<mj-section>\n{% for item in get_recommendations() %}\n  <mj-column>\n    <mj-image src="{{ item.picture }}" href="{{ item.url }}" />\n    <mj-text align="center" font-weight="600">{{ item.name }}</mj-text>\n    <mj-text align="center">{{ item.price_str }}</mj-text>\n    <mj-button href="{{ item.url }}" background-color="#a81fcb">Купить</mj-button>\n  </mj-column>\n{% endfor %}\n</mj-section>\n'},
+    products:{l:'Товары',t:'Цикл по товарам сценария — подставляются при отправке',s:'<mj-section>\n{% for item in get_recommendations() %}\n  <mj-column>\n    <mj-image src="{{ item.picture }}" href="{{ item.url }}" />\n    <mj-text align="center" font-weight="600"><a href="{{ item.url }}" style="color:inherit;text-decoration:none">{{ item.name }}</a></mj-text>\n    <mj-text align="center"><a href="{{ item.url }}" style="color:inherit;text-decoration:none">{{ item.price_str }}</a></mj-text>\n    <mj-button href="{{ item.url }}" background-color="#a81fcb">Купить</mj-button>\n  </mj-column>\n{% endfor %}\n</mj-section>\n'},
     divider:{l:'Разделитель',t:'Горизонтальная линия',s:'<mj-divider border-color="#e6ebf3" border-width="1px" />\n'},
     spacer:{l:'Отступ',t:'Вертикальный отступ',s:'<mj-spacer height="20px" />\n'},
     social:{l:'Соцсети',t:'Иконки соцсетей',s:'<mj-social font-size="13px" mode="horizontal">\n  <mj-social-element name="telegram" href="https://" />\n  <mj-social-element name="instagram" href="https://" />\n</mj-social>\n'},
@@ -1809,7 +1809,7 @@ const CE_SNIP={
     text:{l:'Текст',t:'Абзац текста',s:'<p style="font-size:15px;line-height:1.55;color:#333;margin:8px 0">Текст письма</p>\n'},
     button:{l:'Кнопка',t:'Кнопка-ссылка (таблица, устойчива в почте)',s:'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px auto"><tr>\n  <td style="background:#a81fcb;border-radius:8px">\n    <a href="https://groster.me" style="display:inline-block;padding:12px 30px;color:#fff;text-decoration:none;font-weight:600">Перейти</a>\n  </td>\n</tr></table>\n'},
     image:{l:'Картинка',t:'Изображение',s:'<img src="https://" alt="" style="max-width:100%;border-radius:8px;display:block;margin:10px 0">\n'},
-    products:{l:'Товары',t:'Цикл по товарам сценария — подставляются при отправке',s:'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px auto;border-collapse:collapse;max-width:560px"><tr>\n{% for item in get_recommendations() %}{% if loop.index0 and loop.index0 % 3 == 0 %}</tr><tr>{% endif %}\n  <td width="180" valign="top" style="padding:8px 6px;text-align:center">\n    <table role="presentation" width="168" cellpadding="0" cellspacing="0" style="margin:0 auto;border-collapse:collapse">\n      <tr><td align="center" valign="middle" height="150" style="height:150px;background:#fafafa;border-radius:8px">\n        <a href="{{ item.url }}"><img src="{{ item.picture }}" width="150" alt="{{ item.name }}" style="display:block;margin:0 auto;max-width:150px;max-height:150px;object-fit:contain;border-radius:8px"></a>\n      </td></tr>\n      <tr><td align="center" valign="top" height="52" style="height:52px;padding:10px 4px 4px;font-weight:600;font-size:13px;line-height:1.35;overflow:hidden">{{ item.name }}</td></tr>\n      <tr><td align="center" style="padding:2px 0 10px;color:#555;font-size:14px;white-space:nowrap">{{ item.price_str }}</td></tr>\n      <tr><td align="center"><a href="{{ item.url }}" style="display:inline-block;background:#a81fcb;color:#fff;text-decoration:none;padding:8px 16px;border-radius:8px;font-size:14px;font-weight:600">Купить</a></td></tr>\n    </table>\n  </td>\n{% endfor %}\n</tr></table>\n'},
+    products:{l:'Товары',t:'Цикл по товарам сценария — подставляются при отправке',s:'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px auto;border-collapse:collapse;max-width:560px"><tr>\n{% for item in get_recommendations() %}{% if loop.index0 and loop.index0 % 3 == 0 %}</tr><tr>{% endif %}\n  <td width="180" valign="top" style="padding:8px 6px;text-align:center">\n    <table role="presentation" width="168" cellpadding="0" cellspacing="0" style="margin:0 auto;border-collapse:collapse">\n      <tr><td align="center" valign="middle" height="150" style="height:150px;background:#fafafa;border-radius:8px">\n        <a href="{{ item.url }}"><img src="{{ item.picture }}" width="150" alt="{{ item.name }}" style="display:block;margin:0 auto;max-width:150px;max-height:150px;object-fit:contain;border-radius:8px"></a>\n      </td></tr>\n      <tr><td align="center" valign="top" height="52" style="height:52px;padding:10px 4px 4px;font-weight:600;font-size:13px;line-height:1.35;overflow:hidden"><a href="{{ item.url }}" style="color:inherit;text-decoration:none">{{ item.name }}</a></td></tr>\n      <tr><td align="center" style="padding:2px 0 10px;color:#555;font-size:14px;white-space:nowrap"><a href="{{ item.url }}" style="color:inherit;text-decoration:none">{{ item.price_str }}</a></td></tr>\n      <tr><td align="center"><a href="{{ item.url }}" style="display:inline-block;background:#a81fcb;color:#fff;text-decoration:none;padding:8px 16px;border-radius:8px;font-size:14px;font-weight:600">Купить</a></td></tr>\n    </table>\n  </td>\n{% endfor %}\n</tr></table>\n'},
     divider:{l:'Разделитель',t:'Горизонтальная линия',s:'<hr style="border:0;border-top:1px solid #e6ebf3;margin:18px 0">\n'},
     spacer:{l:'Отступ',t:'Вертикальный отступ',s:'<div style="height:20px;line-height:20px">&nbsp;</div>\n'},
     unsub:{l:'Отписка',t:'Ссылка отписки',s:'<p style="text-align:center;font-size:12px;color:#888;margin-top:16px"><a href="{{unsubscribe_url}}" style="color:#888">Отписаться от рассылки</a></p>\n'},
@@ -1925,8 +1925,17 @@ function splitDoc(html){
   const body=doc.body?doc.body.innerHTML:(html||'');
   return {css,body};
 }
+// /admin/uploads/ → /uploads/ (edge /admin закрыт). Относительный путь: canvas GrapesJS
+// резолвит от origin админки (туннель) — иконки Telegram/Max открываются без публичного nginx.
+function normalizeUploadUrls(html){
+  let s=String(html||'').replace(/\/admin\/uploads\//g,'/uploads/');
+  // абсолютные …/uploads/file → /uploads/file (не сохраняем localhost в шаблон)
+  s=s.replace(/(?:https?:\/\/[^/"'\s]+)(\/uploads\/[0-9a-f]{16}\.(?:png|jpe?g|gif|webp))/gi,'$1');
+  return s;
+}
+function absMediaHtml(html){ return normalizeUploadUrls(html); }
 function renderGrapes(){
-  const doc=splitDoc(tplBlocks[tplSel].html);
+  const doc=splitDoc(absMediaHtml(tplBlocks[tplSel].html));
   $('tplBody').innerHTML=`
     <div class="gjs-bar">
       <button class="btn" onclick="closeGrapes()">← К блокам</button>
@@ -1947,7 +1956,10 @@ function renderGrapes(){
           if(file.size>3000000){ toast('Файл больше 3 МБ'); continue; }
           const data=await new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.readAsDataURL(file); });
           const resp=await j('/admin/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,data})});
-          if(resp&&resp.ok&&resp.url) gjsEditor.AssetManager.add(resp.url); else toast('Ошибка загрузки картинки');
+          if(resp&&resp.ok&&resp.url){
+            // В canvas — absolute на origin админки (видно сразу); в шаблон при save уйдёт relative.
+            gjsEditor.AssetManager.add(location.origin+resp.url);
+          } else toast('Ошибка загрузки картинки'+(resp&&resp.reason?': '+resp.reason:''));
         }
       },
     },
@@ -1959,9 +1971,13 @@ function renderGrapes(){
 // HTML письма из GrapesJS: пресет инлайнит стили (устойчиво в почте); фолбэк — head+body.
 function gjsHtml(){
   if(!gjsEditor) return null;
-  try{ const h=gjsEditor.runCommand('gjs-get-inlined-html'); if(h) return h; }catch(e){}
-  const css=gjsEditor.getCss()||'', html=gjsEditor.getHtml()||'';
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${html}</body></html>`;
+  let html;
+  try{ html=gjsEditor.runCommand('gjs-get-inlined-html'); }catch(e){ html=null; }
+  if(!html){
+    const css=gjsEditor.getCss()||'', body=gjsEditor.getHtml()||'';
+    html=`<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
+  }
+  return normalizeUploadUrls(html);
 }
 async function saveGrapes(close){
   const html=gjsHtml(); if(html==null){ toast('Редактор не готов'); return; }
@@ -2166,8 +2182,10 @@ async function tplUpload(i,input){
   toast('Загрузка…');
   const data=await new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.readAsDataURL(file); });
   const resp=await j('/admin/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,data})});
-  if(resp&&resp.ok&&resp.url){ tplBlocks[i].src=resp.url; tplDirty=true; renderBuilder(); tplPreview(); toast('Изображение загружено'); }
-  else { toast('Ошибка загрузки'+(resp&&resp.reason?': '+resp.reason:'')); }
+  if(resp&&resp.ok&&resp.url){
+    tplBlocks[i].src=resp.url; // /uploads/… — абсолют допишет render для письма/srcdoc
+    tplDirty=true; renderBuilder(); tplPreview(); toast('Изображение загружено');
+  } else { toast('Ошибка загрузки'+(resp&&resp.reason?': '+resp.reason:'')); }
   input.value='';
 }
 async function tplPreview(){

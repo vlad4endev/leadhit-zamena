@@ -199,6 +199,15 @@ async def image(name: str):
     return RedirectResponse(url, status_code=302)
 
 
+@router.get("/uploads/{name}")
+@router.head("/uploads/{name}")
+async def public_upload(name: str):
+    """Логотипы/иконки из конструктора писем. Публичный путь: edge отдаёт /uploads/,
+    а /admin/* снаружи закрыт — иначе в письме битые картинки."""
+    from app.admin import serve_upload
+    return serve_upload(name)
+
+
 def _demo() -> None:
     assert proxied(PREFIX + "0140267.png") == "/img/0140267.png"
     assert proxied(PREFIX + "1f64c996-3d86-11ed-948a-ac1f6b855a52.png") \

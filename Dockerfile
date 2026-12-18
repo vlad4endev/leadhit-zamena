@@ -9,6 +9,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# Cairo — для cairosvg (SVG-логотип → PNG при upload; почтовики SVG в <img> не рисуют).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libcairo2 libgdk-pixbuf-2.0-0 libffi8 shared-mime-info \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 # Терпеливый pip + опциональное зеркало: если pypi.org недоступен со сборочного хоста
 # (частая картина в РФ-сети — соединение висит на чтении), собрать через зеркало:
@@ -21,11 +26,15 @@ COPY app ./app
 COPY scripts ./scripts
 COPY db ./db
 
-# Непривилегированный пользователь.
+# Непривилегированный пользователь. Старт через entrypoint: volume uploads
+# может быть root-owned → chown, затем runuser grosterhit.
 RUN useradd --system --uid 10001 grosterhit && chown -R grosterhit /app
-USER grosterhit
+# Не из deploy/ — весь deploy/ в .dockerignore (конфиги nginx на хосте).
+COPY docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
 
 EXPOSE 8000
 
+ENTRYPOINT ["/docker-entrypoint.sh"]
 # По умолчанию — API. Воркеры переопределяют command в compose.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
