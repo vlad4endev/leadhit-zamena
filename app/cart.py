@@ -122,6 +122,7 @@ _WHEEL_ASSETS = {
     "win_2.png": "image/png",
     "mob_wheel.png": "image/png",
     "mob_dacha.jpg": "image/jpeg",
+    "wheel2.jpg": "image/jpeg",
 }
 
 

@@ -31,17 +31,17 @@
     return prizes.length - 1; // страховка от накопленной погрешности float
   }
 
-  // Угол поворота (град), чтобы центр сектора index встал под стрелку сверху.
-  // turns — сколько полных оборотов «накрутить» для эффекта (>=0).
-  function targetRotation(index, n, turns) {
+  // Угол поворота (град), чтобы центр сектора index встал под стрелку.
+  // pointerDeg: 0 — стрелка сверху, 90 — справа (десктоп LeadHit). turns — полные обороты (>=0).
+  function targetRotation(index, n, turns, pointerDeg) {
     var seg = 360 / n;
-    return (turns || 0) * 360 - (index + 0.5) * seg;
+    return (turns || 0) * 360 + (pointerDeg || 0) - (index + 0.5) * seg;
   }
 
   // Какой сектор сейчас под стрелкой при повороте R. Обратна targetRotation.
-  function sectorAtPointer(R, n) {
+  function sectorAtPointer(R, n, pointerDeg) {
     var seg = 360 / n;
-    var a = ((-R % 360) + 360) % 360;      // угол центра, попавшего наверх
+    var a = (((pointerDeg || 0) - R) % 360 + 360) % 360; // исходный угол, попавший под стрелку
     var i = Math.round(a / seg - 0.5);      // (i+0.5)*seg = a  →  i
     return ((i % n) + n) % n;
   }
@@ -90,11 +90,11 @@
 }
 .gw-root{ display:grid; grid-template-columns:minmax(240px,420px) minmax(240px,1fr); gap:18px 28px; align-items:center; }
 .gw-stage { position:relative; width:min(100%,420px); aspect-ratio:1; margin:0 auto; }
-.gw-svg { width:100%; height:100%; display:block; border-radius:50%; box-shadow:0 0 18px 0 #741ca94a; background:#9016b6; }
+.gw-svg { width:100%; height:100%; display:block; border-radius:50%; box-shadow:0 0 18px 0 #741ca94a; background:#9016b6; border:5px solid #9016b6; box-sizing:border-box; }
 .gw-wheel { transform-origin:250px 250px; transition:transform 5s cubic-bezier(.41,.1,.1,1); }
-.gw-label { font:700 15px Montserrat,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
+.gw-label { font:700 16px Montserrat,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
 .gw-pointer { position:absolute; top:-10px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:14px solid transparent; border-right:14px solid transparent; border-top:28px solid #9016b6; z-index:3; }
-.gw-hub{ position:absolute; top:50%; left:50%; width:54px; height:54px; margin:-27px 0 0 -27px; border-radius:50%; background:#fff; border:5px solid #9016b6; box-shadow:0 0 0 4px #ffdaff; z-index:2; }
+.gw-hub{ position:absolute; top:50%; left:50%; width:92px; height:92px; margin:-46px 0 0 -46px; border-radius:50%; background:#f6d7ff url("` + asset('win_2.png') + `") center/78% no-repeat; border:3px solid #9016b6; z-index:2; }
 .gw-side{ min-width:0; }
 .gw-lead{ margin:0; text-align:left; }
 .gw-email{ width:100%; box-sizing:border-box; padding:14px 18px; border-radius:40px; font-size:15px; font-family:inherit; color:#585858; background:#fff; border:1px solid #d9d9d9; outline:none; }
@@ -115,13 +115,34 @@
 .gw-code{ display:inline-flex; align-items:center; gap:12px; cursor:pointer; padding:12px 18px; border-radius:30px; font:700 18px ui-monospace,Menlo,monospace; color:#bc39e5; background:#fff; border:2px dashed #bc39e5; }
 .gw-copy{ font:700 11px/1 Montserrat,sans-serif; color:#fff; background:#bc39e5; padding:5px 10px; border-radius:50px; }
 .gw-hint{ margin-top:8px; color:#585858; font-size:14px; }
-.gw-modal-overlay{ position:fixed; inset:0; z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(40,10,55,.45); opacity:0; transition:opacity .25s ease; }
+.gw-modal-overlay{ position:fixed; inset:0; z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(55,55,55,.72); opacity:0; transition:opacity .25s ease; }
 .gw-modal-overlay.gw-open{ opacity:1; }
-.gw-modal-card{ position:relative; width:min(920px,96vw); max-height:94vh; overflow:auto; border-radius:48px; padding:28px 32px 32px; background:#fff; box-shadow:0 0 18px 0 #741ca94a; color:#000; }
+.gw-modal-card{ position:relative; width:min(920px,96vw); max-height:94vh; overflow:visible; border-radius:48px; padding:0; background:transparent; box-shadow:none; color:#000; }
 .gw-close{ position:absolute; top:-18px; right:8px; width:36px; height:36px; border:0; border-radius:16px; cursor:pointer; background:#fff url("` + asset('close-button.svg') + `") center/18px no-repeat; box-shadow:0 0 12px #741ca94a; z-index:6; }
 .gw-close:hover{ opacity:.8; }
-.gw-m-title{ margin:0 0 8px; font-size:24px; font-weight:700; line-height:1.2; color:#000; }
-.gw-m-sub{ margin:0 0 16px; font-size:16px; font-weight:400; color:#000; }
+.gw-m-title{ margin:0 0 8px; font-size:24px; font-weight:700; line-height:1.2; color:#000; text-align:center; }
+.gw-m-sub{ margin:0 0 16px; font-size:16px; font-weight:400; color:#000; text-align:center; line-height:1.35; }
+.gw-modal-card.gw-desk{ width:min(940px,96vw); height:460px; }
+.gw-modal-card.gw-desk .gw-close{ top:-22px; right:0; }
+.gw-modal-card.gw-desk .gw-popup-host,
+.gw-modal-card.gw-desk .gw-root{ height:100%; }
+.gw-modal-card.gw-desk .gw-root{
+  position:relative; display:block; width:min(760px,82%); height:400px; margin:36px 0 0 auto;
+  border-radius:48px; background:#ffd24a url("` + asset('wheel2.jpg') + `") 0 -48px/760px no-repeat;
+  box-shadow:0 0 18px 0 #741ca94a;
+}
+.gw-modal-card.gw-desk .gw-stage{ position:absolute; left:-158px; top:-40px; width:470px; height:470px; margin:0; z-index:2; }
+.gw-modal-card.gw-desk .gw-side{
+  position:absolute; right:22px; top:30px; width:400px; height:340px; box-sizing:border-box; z-index:1;
+  background:#fff; border-radius:20px; padding:26px 28px 18px; box-shadow:0 0 18px 0 #741ca94a;
+  display:flex; flex-direction:column; justify-content:center;
+}
+.gw-modal-card.gw-desk .gw-pointer{
+  top:50%; left:auto; right:-6px; transform:translateY(-50%);
+  border-top:13px solid transparent; border-bottom:13px solid transparent;
+  border-right:24px solid #9016b6; border-left:0;
+}
+.gw-modal-card.gw-desk .gw-label{ font-size:17px; }
 .gw-party{ display:none; }
 .gw-poc{ position:fixed; right:20px; bottom:100px; z-index:99998; width:64px; height:64px; border:0; padding:0; cursor:pointer; background:transparent center/64px no-repeat; }
 .gw-poc-tip{ position:absolute; right:72px; top:50%; transform:translateY(-50%); white-space:nowrap; background:#bc39e5; color:#fff; font:600 13px Montserrat,sans-serif; padding:8px 12px; border-radius:10px; }
@@ -218,8 +239,8 @@
         fill: fill, stroke: '#ffffff', 'stroke-width': 3,
       }));
       var tp = polar(CX, CY, R * 0.62, mid);
-      // Нижние сектора иначе читаются вверх ногами.
-      var rot = (mid > 90 && mid < 270) ? mid + 180 : mid;
+      // Как на колесе LeadHit: подпись идёт вдоль радиуса, нижние сектора вверх ногами.
+      var rot = mid;
       var txt = el('text', {
         x: tp[0].toFixed(1), y: tp[1].toFixed(1),
         transform: 'rotate(' + rot + ' ' + tp[0].toFixed(1) + ' ' + tp[1].toFixed(1) + ')',
@@ -278,6 +299,7 @@
     // Длительность анимации. Держать в синхроне с transition у .gw-wheel в wheel.html.
     // ponytail: жёстко заданная константа — если поменяете css-transition, поменяйте и тут.
     var DURATION_MS = opts.durationMs || 5000;
+    var pointerDeg = opts.pointer === 'right' ? 90 : 0;
     var spinning = false, spent = 0; // spent — накопленный угол, чтобы всегда крутить «вперёд»
     var captured = false;            // лид уже отправлен → повторные спины без нового POST
     var done = false;                // попытка израсходована (реальный приз) → колесо заблокировано
@@ -347,7 +369,7 @@
       var idx = pickWeighted(prizes, rnd());
       var turns = 5 + Math.floor(rnd() * 3);           // 5–7 полных оборотов
       var jitter = (rnd() - 0.5) * seg * 0.7;           // не робот: ±0.35 сектора, стрелка остаётся внутри
-      var base = targetRotation(idx, n, turns) + jitter;
+      var base = targetRotation(idx, n, turns, pointerDeg) + jitter;
       // Крутим всегда вперёд от текущего накопленного угла.
       var next = spent + ((base - (spent % 360)) % 360 + 360) % 360 + turns * 360;
       spent = next;
@@ -359,7 +381,7 @@
     function finish() {
       if (!spinning) return;
       spinning = false;
-      var idx = sectorAtPointer(spent, n);
+      var idx = sectorAtPointer(spent, n, pointerDeg);
       var prize = prizes[idx];
       showResult(prize);
       onWin(prize, idx);
@@ -447,7 +469,7 @@
     var overlay = document.createElement('div');
     overlay.className = 'gw-modal-overlay';
     var card = document.createElement('div');
-    card.className = 'gw-modal-card';
+    card.className = 'gw-modal-card' + (mobile ? '' : ' gw-desk');
     var title = opts.title || 'Испытайте удачу и выиграйте приз!';
     var sub = opts.subtitle || 'Введите свой e-mail и вращайте колесо!';
     // Мобильный виджет LeadHit короче: конфиг один, тексты на узком экране свои.
@@ -475,10 +497,15 @@
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); }); // клик по фону
     document.addEventListener('keydown', onKey);
 
+    if (!mobile) opts.pointer = 'right';
     var api = mount(card.querySelector('.gw-popup-host'), opts);
     if (api.side) {
       var head = document.createElement('div');
-      head.innerHTML = '<h2 class="gw-m-title">' + title + '</h2><p class="gw-m-sub">' + sub + '</p>';
+      var subHtml = esc(sub);
+      if (!mobile && sub === 'Введите свой e-mail и вращайте колесо!') {
+        subHtml = 'Введите свой e-mail<br>и вращайте колесо!';
+      }
+      head.innerHTML = '<h2 class="gw-m-title">' + esc(title) + '</h2><p class="gw-m-sub">' + subHtml + '</p>';
       api.side.insertBefore(head, api.side.firstChild);
     }
     api.close = close;

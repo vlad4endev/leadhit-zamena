@@ -21,6 +21,8 @@ for (const n of [2, 3, 6, 8, 12]) {
     for (const turns of [0, 5, 7]) {
       const R = targetRotation(i, n, turns);
       assert.strictEqual(sectorAtPointer(R, n), i, `n=${n} i=${i} turns=${turns} round-trip`);
+      const right = targetRotation(i, n, turns, 90);
+      assert.strictEqual(sectorAtPointer(right, n, 90), i, `n=${n} i=${i} turns=${turns} стрелка справа`);
     }
   }
 }
