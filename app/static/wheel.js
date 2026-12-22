@@ -110,6 +110,8 @@
 .gw-btn:disabled{ cursor:default; }
 .gw-result { margin-top:16px; min-height:0; opacity:0; }
 .gw-result.gw-show{ opacity:1; }
+.gw-side.gw-done .gw-lead, .gw-side.gw-done > div:first-child{ display:none; }
+.gw-side.gw-done .gw-result{ margin-top:0; text-align:center; }
 .gw-won{ font-size:20px; font-weight:700; margin-bottom:8px; color:#000; }
 .gw-prize{ color:#bc39e5; border:2px dashed #bc39e5; font-weight:600; text-align:center; margin:16px 0; padding:16px; border-radius:30px; }
 .gw-code{ display:inline-flex; align-items:center; gap:12px; cursor:pointer; padding:12px 18px; border-radius:30px; font:700 18px ui-monospace,Menlo,monospace; color:#bc39e5; background:#fff; border:2px dashed #bc39e5; }
@@ -135,8 +137,10 @@
 .gw-modal-card.gw-desk .gw-side{
   position:absolute; right:22px; top:30px; width:400px; height:340px; box-sizing:border-box; z-index:1;
   background:#fff; border-radius:20px; padding:26px 28px 18px; box-shadow:0 0 18px 0 #741ca94a;
-  display:flex; flex-direction:column; justify-content:center;
+  display:flex; flex-direction:column; justify-content:center; overflow:hidden;
 }
+.gw-modal-card.gw-desk .gw-side.gw-done .gw-won{ font-size:22px; }
+.gw-modal-card.gw-desk .gw-side.gw-done .gw-prize{ margin:18px 0; }
 .gw-modal-card.gw-desk .gw-pointer{
   top:50%; left:auto; right:-6px; transform:translateY(-50%);
   border-top:13px solid transparent; border-bottom:13px solid transparent;
@@ -365,6 +369,7 @@
       btn.disabled = true;
       result.className = 'gw-result';
       result.innerHTML = '';
+      side.classList.remove('gw-done');
 
       var idx = pickWeighted(prizes, rnd());
       var turns = 5 + Math.floor(rnd() * 3);           // 5–7 полных оборотов
@@ -387,7 +392,7 @@
       onWin(prize, idx);
       // «Ещё разок» → бонус-прокрут (попытка не израсходована); иначе колесо заблокировано.
       if (prize.respin) { bonus = true; done = false; btn.disabled = false; btn.classList.add('gw-ready'); }
-      else { bonus = false; done = true; btn.disabled = true; sendPrize(prize); }
+      else { bonus = false; done = true; btn.disabled = true; btn.classList.remove('gw-ready'); side.classList.add('gw-done'); sendPrize(prize); }
     }
 
     // Письмо с промокодом на захваченный email. Best-effort: код и так на экране,
@@ -411,6 +416,7 @@
 
     function showResult(prize) {
       result.className = 'gw-result gw-show';
+      if (!prize.respin) side.classList.add('gw-done');
       if (!prize.code) { // «пустой» сектор (напр. «Ещё разок»)
         result.innerHTML = '<div class="gw-won">' + esc(prize.label) + '</div>' +
           '<div class="gw-hint">Крутаните ещё раз 🎡</div>';
