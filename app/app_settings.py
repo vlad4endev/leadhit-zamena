@@ -105,19 +105,16 @@ async def active_template(con, service: str):
 # Зеркалит DEFAULT_PRIZES в wheel.js — там это офлайн-фолбэк, здесь редактируемый источник.
 WHEEL_DEFAULTS = {
     "enabled": True,
-    "title": 'Колесо фортуны — <span class="acc">скидка до 50%</span>',
-    "subtitle": "Оставьте email, крутаните колесо и забирайте персональный промокод.",
+    "title": "Испытайте удачу и выиграйте приз!",
+    "subtitle": "Введите свой e-mail и вращайте колесо!",
     "once_days": 7,        # не показывать попап чаще раза в N дней (0 — каждый заход)
     "auto_delay_sec": 12,  # задержка авто-открытия попапа на сайте
     "prizes": [
-        {"label": "Скидка 5%",   "code": "GROSTER5",  "weight": 30, "color": "#bc39e5"},
-        {"label": "Скидка 10%",  "code": "GROSTER10", "weight": 22, "color": "#fecc00"},
-        {"label": "Промокод 7%", "code": "LUCKY7",    "weight": 20, "color": "#35cc00"},
-        {"label": "Скидка 15%",  "code": "GROSTER15", "weight": 12, "color": "#fc6631"},
-        {"label": "Подарок 🎁",  "code": "GIFTBOX",   "weight": 8,  "color": "#bc39e5"},
-        {"label": "Скидка 25%",  "code": "GROSTER25", "weight": 5,  "color": "#fecc00"},
-        {"label": "Ещё разок",   "code": "",          "weight": 2,  "color": "#35cc00", "respin": True},
-        {"label": "Скидка 50%",  "code": "JACKPOT50", "weight": 1,  "color": "#fc6631"},
+        {"label": "Секретный подарок",   "code": "GIFTBOX",    "weight": 20, "color": "#fecc00"},
+        {"label": "Скидка 500р",         "code": "GROSTER500", "weight": 20, "color": "#bc39e5"},
+        {"label": "Бесплатная доставка", "code": "FREESHIP",   "weight": 20, "color": "#fecc00"},
+        {"label": "Скидка 5%",           "code": "GROSTER5",   "weight": 20, "color": "#bc39e5"},
+        {"label": "Скидка 10%",          "code": "GROSTER10",  "weight": 20, "color": "#ffffff"},
     ],
 }
 

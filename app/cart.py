@@ -117,6 +117,28 @@ async def wheel_banner() -> FileResponse:
                         headers={"Cache-Control": "no-cache"})
 
 
+_WHEEL_ASSETS = {
+    "close-button.svg": "image/svg+xml",
+    "win_2.png": "image/png",
+    "mob_wheel.png": "image/png",
+    "mob_dacha.jpg": "image/jpeg",
+    "wheel2.jpg": "image/jpeg",
+}
+
+
+@router.get("/wheel-assets/{name}")
+async def wheel_asset(name: str) -> FileResponse:
+    """Картинки оформления колеса. Имя из белого списка — путь наружу не собираем."""
+    media = _WHEEL_ASSETS.get(name)
+    if not media:
+        raise HTTPException(status_code=404, detail="not_found")
+    return FileResponse(
+        os.path.join(_STATIC, "wheel-assets", name),
+        media_type=media,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @router.get("/wheel-config")
 async def wheel_config() -> dict:
     """Публичный конфиг виджета (призы + тексты). Виджет тянет его при открытии,

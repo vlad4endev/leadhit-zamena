@@ -2423,7 +2423,7 @@ function renderWheel(){
             <input class="inp" type="number" min="0" value="${+c.auto_delay_sec||0}"
               oninput="wheelCfg.auto_delay_sec=+this.value||0" title="задержка перед авто-показом попапа"></div>
         </div>
-        <p class="legend">Заголовок допускает HTML: <code>&lt;span class="acc"&gt;…&lt;/span&gt;</code> подсветит жёлтым.</p>
+        <p class="legend">В заголовке можно выделить слова фиолетовым: <code>&lt;span class="acc"&gt;…&lt;/span&gt;</code>. Другая разметка покажется текстом.</p>
       </div>
 
       <div class="eyebrow" style="margin-top:20px"><h2>Секторы и шансы</h2><span class="rule"></span>
@@ -2451,7 +2451,7 @@ function renderWheel(){
 
     <div>
       <div class="eyebrow"><h2>Предпросмотр</h2><span class="rule"></span></div>
-      <div class="card" style="background:radial-gradient(120% 120% at 50% -10%,#d05cf5 0%,#bc39e5 44%,#6a12a0 100%);border:0">
+      <div class="card" style="background:#fff;border:1px solid #eee">
         <div id="wheelPreview"></div>
       </div>
       <p class="legend">Живой виджет на текущих секторах (офлайн-режим, email не сохраняется). Введите любой
