@@ -1,6 +1,7 @@
 /* Self-check чистой логики track.js. Запуск: node scripts/test_track.js */
 const assert = require('assert');
-const { isEmail, findEmail, normEvent, ga4Event, applyGa4 } = require('../app/static/track.js');
+const { isEmail, findEmail, normEvent, ga4Event, applyGa4,
+        mailingConsent, thankOrderUid, shopOrder } = require('../app/static/track.js');
 
 // isEmail: та же граница доверия, что valid_email на бэке.
 assert.ok(isEmail('a@b.ru') && isEmail(' user.name+x@mail.example.com '));
@@ -131,5 +132,34 @@ assert.strictEqual(ga4Event({ event: 'purchase', ecommerce: { transaction_id: ''
 
 // Обычные события корзины заказа не порождают.
 assert.strictEqual(ga4Event({ event: 'add_to_cart', items: [{ item_id: 'p1' }] }).order, undefined);
+
+// Согласие на письма — только галочка рассылки, не политика и не обработка ПД.
+assert.strictEqual(mailingConsent([
+  { name: 'dataPrivacyAgreement', checked: true },
+  { name: 'policyAgreement', checked: true },
+]), false);
+assert.strictEqual(mailingConsent([{ name: 'marketingAgreement', checked: false }]), false);
+assert.strictEqual(mailingConsent([{ name: 'marketingAgreement', checked: true }]), true);
+
+// Страница «спасибо»: uid из query, чужой путь — не заказ.
+assert.strictEqual(thankOrderUid('https://groster.me/thank?order=abc-1'), 'abc-1');
+assert.strictEqual(thankOrderUid('/thank?order=abc-1'), 'abc-1');
+assert.strictEqual(thankOrderUid('https://groster.me/checkout?order=abc-1'), null);
+assert.strictEqual(thankOrderUid('https://groster.me/thank'), null);
+
+// Ответ магазина: номер 1С, цены из копеек в рубли, дочерние позиции пропускаем.
+assert.deepStrictEqual(shopOrder({
+  number: 'ГР-184213',
+  total_cost: 14320,
+  products: [
+    { uuid: 'p1', quantity: 2, price: 7160 },
+    { uuid: 'child', parent: 'p1', quantity: 1, price: 100 },
+  ],
+}), {
+  order_id: 'ГР-184213', total: 143.2,
+  items: [{ product_id: 'p1', qty: 2, price: 71.6 }],
+});
+assert.strictEqual(shopOrder({ uid: 'only-uid' }), null, 'без number заказ не принимаем');
+assert.strictEqual(shopOrder(null), null);
 
 console.log('track.js self-check OK');

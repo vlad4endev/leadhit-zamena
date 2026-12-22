@@ -14,11 +14,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import activity_log, analytics, app_settings, best_offer, cart, db, onec, postsale  # noqa: E402
+from app import activity_log, analytics, app_settings, best_offer, cart, catalog_yml, db, onec, postsale  # noqa: E402
+from app.config import settings  # noqa: E402
 
 # Источник в activity_log: сценарии пишем своим source, остальное — worker.
 _SOURCE = {"cart": "cart", "postsale": "postsale", "best_offer": "best_offer",
-           "attribution": "worker", "catalog_1c": "onec"}
+           "attribution": "worker", "catalog_1c": "onec", "catalog_yml": "import"}
 
 
 async def _loop(name: str, interval: int, fn) -> None:
@@ -57,7 +58,8 @@ async def main() -> None:
         details={"cart_tick_sec": cfg["cart_tick_sec"], "postsale_tick_sec": cfg["postsale_tick_sec"],
                  "attribution_tick_sec": cfg["attribution_tick_sec"],
                  "best_offer_tick_sec": cfg["best_offer_tick_sec"],
-                 "onec": onec.configured()},
+                 "onec": onec.configured(),
+                 "catalog_yml": catalog_yml.configured() and not onec.configured()},
     )
     # Чистим старые диагностические записи при старте (retention).
     await activity_log.prune()
@@ -70,6 +72,9 @@ async def main() -> None:
     ]
     if onec.configured():  # синхронизация каталога из 1С (pull)
         loops.append(_loop("catalog_1c", cfg["onec_sync_tick_sec"], onec.sync_catalog))
+    elif catalog_yml.configured() and settings.catalog_yml_tick_sec > 0:
+        # 1С не задана: витрина шлёт GUID из YML, без этой выгрузки cart-ping видит unknown.
+        loops.append(_loop("catalog_yml", settings.catalog_yml_tick_sec, catalog_yml.sync_catalog))
     tasks = asyncio.gather(*loops)
     # Мягкая остановка по SIGTERM (systemd) и SIGINT (Ctrl+C).
     loop = asyncio.get_running_loop()

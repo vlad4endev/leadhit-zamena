@@ -15,8 +15,8 @@
  * кормит руками):
  *   1. Грузит trigger.js и инициализирует groster (session-ping корзины).
  *   2. autoform (деф. вкл): ловит submit форм и вытаскивает email → groster.identify({email}).
- *      БЕЗ consent — только деанонимизация сессии (email в cart_sessions), письма НЕ шлём
- *      (152-ФЗ: подписчик заводится лишь при явной галочке на оформлении/колесе).
+ *      Согласие на письма шлём только если отмечена галочка рассылки (marketingAgreement).
+ *      Галочки политики и обработки ПД согласием на письма не считаются (152-ФЗ).
  *   3. wheel (деф. выкл): грузит wheel.js и открывает попап колеса.
  *   4. datalayer (деф. вкл): дренит window.grDataLayer → cart()/identify(). Состав корзины
  *      из вёрстки НЕ скрейпим (хрупко) — сайт пушит его сам (docs/site_integration.md).
@@ -25,6 +25,7 @@
  *      старше: как только сайт сказал состав сам, адаптер замолкает.
  *   6. заказы (ТЗ 2): событие purchase из той же GA4-разметки → groster.order() с номером
  *      заказа и суммой. Нет GA4 — витрина пушит { event:'order', ... } сама.
+ *      Страница /thank?order=… дополнительно читает заказ магазина и шлёт номер как в 1С.
  *
  * clid: сейчас бэкенд однотенантный — clid принимается, но не влияет на маршрутизацию.
  * ponytail: мультитенант по clid добавим, когда появится второй клиент (YAGNI).
@@ -167,10 +168,73 @@
     return e ? reduceGa4(state, e) : null;
   }
 
+  // Галочка рассылки groster.me. Политика и обработка ПД — другие поля, их не считаем.
+  function mailingConsent(boxes) {
+    boxes = boxes || [];
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i] || {};
+      var name = String(b.name || '') + ' ' + String(b.id || '');
+      if (/marketingAgreement/i.test(name) && b.checked) return true;
+    }
+    return false;
+  }
+
+  // /thank?order=<uid магазина>. Сам uid в заказ не кладём: в 1С номер другой (поле number).
+  function thankOrderUid(href) {
+    try {
+      var u = new URL(String(href || ''), 'https://groster.me');
+      if (!/\/thank\/?$/.test(u.pathname)) return null;
+      var id = String(u.searchParams.get('order') || '').trim();
+      return id || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function rubFromKopecks(v) {
+    var n = Number(v);
+    if (v == null || v === '' || isNaN(n)) return null;
+    return Math.round(n) / 100;
+  }
+
+  // Ответ GET /php_api/v1/account/orders/{uid} → тело groster.order(). null — заказа нет.
+  function shopOrder(data) {
+    if (!data || typeof data !== 'object') return null;
+    var src = data.order && typeof data.order === 'object' ? data.order : data;
+    var id = src.number != null ? src.number : src.order_id;
+    id = String(id == null ? '' : id).trim();
+    if (!id) return null;
+    var rows = src.products || src.items || [];
+    var items = [];
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i] || {};
+      if (row.parent) continue;
+      var pid = String(row.uuid || row.product_id || '').trim();
+      if (!pid) continue;
+      var qty = Number(row.quantity != null ? row.quantity : row.qty) || 0;
+      var sample = Number(row.sample) || 0;
+      var total = Number(row.total_cost);
+      var price = null;
+      if (row.price != null && row.price !== '' && !isNaN(Number(row.price))) {
+        price = rubFromKopecks(row.price);
+      } else if (!isNaN(total) && (qty + sample) > 0) {
+        price = rubFromKopecks(total / (qty + sample));
+      }
+      if (qty > 0) items.push({ product_id: pid, qty: qty, price: price == null ? 0 : price });
+      if (sample > 0) items.push({ product_id: pid, qty: sample, price: price == null ? 0 : price });
+    }
+    var out = { order_id: id, items: items };
+    var sum = src.total_cost != null ? src.total_cost : src.total;
+    var totalRub = rubFromKopecks(sum);
+    if (totalRub != null) out.total = totalRub;
+    return out;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       isEmail: isEmail, findEmail: findEmail, normEvent: normEvent,
       ga4Event: ga4Event, applyGa4: applyGa4,
+      mailingConsent: mailingConsent, thankOrderUid: thankOrderUid, shopOrder: shopOrder,
     };
     return; // под node дальше не идём — браузерной обвязке нужен document
   }
@@ -241,14 +305,31 @@
     return out;
   }
 
+  function boxesOf(scope) {
+    var out = [], nodes = (scope || doc).querySelectorAll('input[type=checkbox]');
+    for (var i = 0; i < nodes.length; i++) {
+      out.push({ name: nodes[i].name, id: nodes[i].id, checked: !!nodes[i].checked });
+    }
+    return out;
+  }
+
+  function identifyEmail(email, consent) {
+    if (!email || !root.groster) return;
+    if (consent) root.groster.identify({ email: email, consent: true });
+    else root.groster.identify({ email: email }); // без consent → только идентификация
+  }
+
   function installAutoForm() {
     var lastSent = null;
+    var lastConsent = false;
     function capture(scope) {
-      var email = findEmail(fieldsOf(scope));
-      if (email && email !== lastSent && root.groster) {
-        lastSent = email;
-        root.groster.identify({ email: email }); // без consent → только идентификация
-      }
+      var email = findEmail(fieldsOf(scope || doc));
+      var consent = mailingConsent(boxesOf(scope || doc));
+      if (!email || !root.groster) return;
+      if (email === lastSent && consent === lastConsent) return;
+      lastSent = email;
+      lastConsent = consent;
+      identifyEmail(email, consent);
     }
     // Основной сигнал — submit формы (пользователь осознанно отдал данные).
     doc.addEventListener('submit', function (e) {
@@ -260,6 +341,13 @@
       if (t && (t.type === 'email' || String(t.autocomplete).toLowerCase() === 'email')) {
         capture(t.form || doc);
       }
+    }, true);
+    // Галочка рассылки в форме подписки: согласие приходит отдельно от email.
+    doc.addEventListener('change', function (e) {
+      var t = e.target;
+      if (!t || t.type !== 'checkbox') return;
+      if (!/marketingAgreement/i.test(String(t.name || '') + ' ' + String(t.id || ''))) return;
+      capture(t.form || doc);
     }, true);
   }
 
@@ -316,6 +404,81 @@
     for (var j = 0; j < dl.length; j++) process(dl[j]);
   }
 
+  function cookieValue(name) {
+    var m = doc.cookie.match(new RegExp('(?:^|; )' + name.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&') + '=([^;]*)'));
+    if (!m) return '';
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+
+  function shopToken() {
+    try {
+      var parsed = JSON.parse(cookieValue('auth_tokens') || '');
+      return parsed && parsed.accessToken ? String(parsed.accessToken) : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  // Страница «спасибо»: витрина сама пушит order в grDataLayer, но пуш бывает позже тега.
+  // Читаем тот же заказ, что и страница, и шлём номер number — он совпадает с 1С.
+  function installThankOrder() {
+    var sent = '';
+    var tries = 0;
+    function pull(uid) {
+      if (!root.groster || !root.fetch) return;
+      var headers = { Accept: 'application/json' };
+      var token = shopToken();
+      if (token) headers.Authorization = token;
+      root.fetch('/php_api/v1/account/orders/' + encodeURIComponent(uid), {
+        credentials: 'include', headers: headers,
+      }).then(function (r) {
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error('order ' + r.status);
+        return r.json();
+      }).then(function (data) {
+        var order = shopOrder(data);
+        if (!order || order.order_id === sent) return;
+        sent = order.order_id;
+        root.groster.order(order);
+      }).catch(function () {
+        if (tries < 4) {
+          tries += 1;
+          root.setTimeout(function () { pull(uid); }, tries * 1500);
+        }
+      });
+    }
+    function check() {
+      var uid = thankOrderUid(root.location.href);
+      if (!uid) return;
+      tries = 0;
+      pull(uid);
+    }
+    var last = root.location.href;
+    function onNav() {
+      if (root.location.href === last) return;
+      last = root.location.href;
+      check();
+    }
+    root.addEventListener('popstate', onNav);
+    var push = root.history && root.history.pushState;
+    var replace = root.history && root.history.replaceState;
+    if (push) {
+      root.history.pushState = function () {
+        var r = push.apply(this, arguments);
+        onNav();
+        return r;
+      };
+    }
+    if (replace) {
+      root.history.replaceState = function () {
+        var r = replace.apply(this, arguments);
+        onNav();
+        return r;
+      };
+    }
+    check();
+  }
+
   // --- Bootstrap ---
 
   // Метка «сниппет грузит загрузчик»: trigger.js увидит её и не станет авто-инициализироваться
@@ -333,6 +496,7 @@
     // корзину; ловится диагностикой «товары не из каталога» в админке. Выкл: grConfig.ga4=false.
     var ga4 = cfg.ga4 === undefined ? 'dataLayer' : cfg.ga4;
     if (ga4) installGa4(typeof ga4 === 'string' ? ga4 : 'dataLayer');
+    installThankOrder();
   });
 
   if (cfg.wheel) {

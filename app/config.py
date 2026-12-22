@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     onec_token: str = ""
     onec_sync_tick_sec: int = 86400  # синхронизация каталога раз/сутки
 
+    # YML витрины. Пусто → не тянем. По умолчанию живая выгрузка groster.me:
+    # без неё cart-ping принимает GUID, которых нет в каталоге, и письмо не собирается.
+    catalog_yml_url: str = "https://groster.me/anyquery"
+    catalog_yml_tick_sec: int = 86400
+
     # Интервалы воркеров (сек) для worker_loop.
     cart_tick_sec: int = 30
     postsale_tick_sec: int = 300

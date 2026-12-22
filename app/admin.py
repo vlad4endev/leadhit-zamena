@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from app import activity_log, analytics, app_settings, best_offer, cart, db, onec, postsale, svc_config
+from app import activity_log, analytics, app_settings, best_offer, cart, catalog_yml, db, onec, postsale, svc_config
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -1551,6 +1551,29 @@ async def sync_catalog_now() -> dict:
     return {"ok": True, "synced": n}
 
 
+@router.post("/sync-yml")
+async def sync_yml_now() -> dict:
+    """Ручная синхронизация каталога из YML витрины. URL берётся из настроек, не из запроса."""
+    if not catalog_yml.configured():
+        return {"ok": False, "reason": "YML витрины не задан (CATALOG_YML_URL пуст)"}
+    try:
+        async with db.pool().acquire() as con:
+            n = await catalog_yml.sync_catalog(con)
+    except Exception as e:  # noqa: BLE001
+        await activity_log.write(
+            level="error", source="import", event="sync_failed",
+            message=f"синхронизация YML упала: {type(e).__name__}: {e}",
+            details={"error": str(e)[:500]},
+        )
+        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+    await activity_log.write(
+        level="info", source="import", event="sync_ok",
+        message=f"синхронизация YML: {n} товаров",
+        details={"synced": n, "url": catalog_yml.feed_url()},
+    )
+    return {"ok": True, "synced": n}
+
+
 @router.post("/import-xml")
 async def import_xml_upload(request: Request) -> dict:
     """Импорт каталога/топ-5/подписчиков из XML (сырое тело файла). Атомарно."""
@@ -1669,6 +1692,8 @@ async def integration() -> dict:
         "attribution_window_hours": settings.attribution_window_hours,
         "onec_configured": onec.configured(),
         "onec_base_url": onec.base_url() or None,
+        "catalog_yml_configured": catalog_yml.configured(),
+        "catalog_yml_url": catalog_yml.feed_url() or None,
         # Сигнал «сайт на связи»: свежий пинг = track.js реально шлёт события.
         # Адреса — из админки поверх .env (app_settings.site): в сниппет нельзя подставлять
         # location.origin, админка обычно открыта по SSH-туннелю (localhost:8000).
