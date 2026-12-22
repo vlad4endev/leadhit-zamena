@@ -126,9 +126,11 @@ _WHEEL_ASSETS = {
 }
 
 
-@router.get("/wheel-assets/{name}")
+@router.get("/img/wheel/{name}")
 async def wheel_asset(name: str) -> FileResponse:
-    """Картинки оформления колеса. Имя из белого списка — путь наружу не собираем."""
+    """Картинки оформления колеса. Имя из белого списка — путь наружу не собираем.
+
+    Путь под /img/: этот префикс nginx уже пропускает, отдельный location не нужен."""
     media = _WHEEL_ASSETS.get(name)
     if not media:
         raise HTTPException(status_code=404, detail="not_found")
