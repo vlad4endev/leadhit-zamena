@@ -920,6 +920,7 @@ async function viewFeeds(){
   // Каталог целиком — для вкладок «Каталог» и «Без фото».
   const catData = (recView==='catalog' || recView==='nophoto') ? await j('/admin/catalog') : null;
   const oc=cache.integration.onec_configured;
+  const yml=!!cache.integration.catalog_yml_configured;
   const p=(iso)=>{const f=freshInfo(iso);return f;};
   const cat=p(cache.feeds.top5.last_updated);
   const opt=(v,l,c)=>`<option value="${v}" ${c===v?'selected':''}>${l}</option>`;
@@ -1017,11 +1018,12 @@ async function viewFeeds(){
   $('view').innerHTML=`<section>
     <div class="card srcbar">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span class="pill ${oc?'live':'dev'}">${oc?'Источник: 1С':'Источник: push-фиды'}</span>
-        <span class="svc-sub">${oc?esc(cache.integration.onec_base_url||''):'1С не подключена'} · топ-5 обновлён ${esc(cat.t)}${cat.stale?' · <b style="color:var(--warn)">устарел &gt;24ч</b>':''}</span>
+        <span class="pill ${oc||yml?'live':'dev'}">${oc?'Источник: 1С':(yml?'Источник: YML витрины':'Источник: push-фиды')}</span>
+        <span class="svc-sub">${oc?esc(cache.integration.onec_base_url||''):(yml?esc(cache.integration.catalog_yml_url||''):'1С не подключена')} · топ-5 обновлён ${esc(cat.t)}${cat.stale?' · <b style="color:var(--warn)">устарел &gt;24ч</b>':''}</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         <button class="btn" ${oc?'':'disabled'} onclick="syncCatalog()">Синхронизировать из 1С</button>
+        <button class="btn" ${yml?'':'disabled'} onclick="syncYml()">Синхронизировать из YML</button>
         <button class="btn" onclick="computeTop5()" title="Автоматически вычислить топ-5 по категориям из истории заказов">Пересчитать топ-5</button>
         <input type="file" id="importFile" accept=".xml,.yml,.json,text/xml,application/xml,application/json" style="display:none" onchange="importFile(this)">
         <button class="btn primary" onclick="document.getElementById('importFile').click()">Импорт из файла (XML/YML/JSON)</button>
@@ -1063,6 +1065,11 @@ async function syncCatalog(){
   const r=await j('/admin/sync-catalog',{method:'POST'});
   toast(r.ok?`Каталог: синхронизировано ${r.synced}`:`1С: ${r.reason||'ошибка'}`);
   if(r.ok)viewFeeds();
+}
+async function syncYml(){
+  const r=await j('/admin/sync-yml',{method:'POST'});
+  toast(r.ok?`Каталог из YML: ${r.synced} тов.`:`YML: ${r.reason||'ошибка'}`);
+  if(r.ok){ await loadCore(); viewFeeds(); }
 }
 async function computeTop5(){
   const r=await j('/admin/compute-top5',{method:'POST'});

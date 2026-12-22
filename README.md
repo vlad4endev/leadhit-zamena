@@ -71,6 +71,7 @@ delayed-job; атрибуция — по расписанию.
 | GET | `/admin/selftest` | самопроверка подключения: видны ли скрипты снаружи, CORS, каталог, `product_id` |
 | POST | `/admin/run/{service}` | ручной запуск воркера |
 | POST | `/admin/import-xml` | импорт каталога/топ-5/подписчиков из файла — свой XML или YML (тело = файл) |
+| POST | `/admin/sync-yml` | скачать YML витрины (`CATALOG_YML_URL`) и обновить каталог |
 
 ## Триггер на сайте (брошенная корзина)
 Клиентская часть сервиса 2 — «намеренно тупой» сниппет (`app/static/trigger.js`,
@@ -123,6 +124,8 @@ Self-check логики: `node scripts/test_trigger.js`.
   парсер `app/import_xml.py`), стандартный **YML** Яндекс.Маркета (`app/import_yml.py`,
   формат определяется по корню файла) и JSON-выгрузка витрины (`app/import_json.py`).
   Все три сводятся к одной структуре и общему `import_xml.import_all` — upsert'ы из `feeds.py`.
+  Если 1С не задана, воркер сам тянет YML витрины (`CATALOG_YML_URL`, по умолчанию
+  `https://groster.me/anyquery`): в этой выгрузке `product_id` — GUID магазина, цены в копейках.
 - **Корзина**: из 1С **не запрашивается** — истина на момент отправки берётся из пинга сниппета
   (`cart_sessions`, решение п.2).
 - **Дев/тест**: push-фиды `PUT /feeds/*` (см. `scripts/seed.py`).

@@ -263,6 +263,17 @@ async def cart_ping(ping: Ping) -> dict:
     """Heartbeat от фронтенда. Возврат в пределах grace → сессия снова active (ложный уход)."""
     items = json.dumps([i.model_dump() for i in ping.cart_items])
     async with db.pool().acquire() as con:
+        # Витрина шлёт user_id сразу после логина, а подписчик появляется только после
+        # галочки. FK cart_sessions.user_id → subscribers иначе роняет весь ping.
+        # Строка без consent_at писем не открывает (152-ФЗ).
+        if ping.user_id:
+            await con.execute(
+                """INSERT INTO subscribers(user_id, email)
+                   VALUES($1, $2)
+                   ON CONFLICT (user_id) DO UPDATE SET
+                     email = COALESCE(subscribers.email, EXCLUDED.email)""",
+                ping.user_id, ping.email,
+            )
         await con.execute(
             """INSERT INTO cart_sessions(session_id, user_id, email, cart_items, cart_hash,
                                          state, last_ping_at)

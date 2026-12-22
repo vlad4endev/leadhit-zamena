@@ -47,6 +47,22 @@ def _price(o, pid: str) -> float:
         raise ValueError(f"offer {pid}: цена не число ({s!r})")
 
 
+def _kopecks(shop, offers) -> bool:
+    """Выгрузка groster.me пишет цену в копейках: 7200 в YML = 72 ₽ на витрине.
+
+    Признак узкий: магазин groster.me и ни одной цены с дробной частью. Обычный YML
+    с рублями (71.60) и чужой магазин не трогаем.
+    """
+    url = (_t(shop, "url") or "").lower()
+    if "groster.me" not in url:
+        return False
+    for o in offers:
+        raw = _t(o, "price", "")
+        if raw and ("." in raw or "," in raw):
+            return False
+    return True
+
+
 def _available(o) -> bool:
     """Наличие: атрибут available (стандарт) или элемент <available> у части выгрузок.
     Атрибут не указан вовсе → по спецификации YML товар считается доступным."""
@@ -76,7 +92,9 @@ def parse_root(root) -> dict:
 
     products: list[Product] = []
     offers_el = shop.find("offers")
-    for o in (offers_el.findall("offer") if offers_el is not None else []):
+    offers = offers_el.findall("offer") if offers_el is not None else []
+    divisor = 100 if _kopecks(shop, offers) else 1
+    for o in offers:
         pid = (o.get("id") or "").strip()
         if not pid:
             raise ValueError("<offer> без атрибута id")
@@ -87,7 +105,7 @@ def parse_root(root) -> dict:
         products.append(Product(
             product_id=pid,
             name=_name(o, pid),
-            price=_price(o, pid),
+            price=round(_price(o, pid) / divisor, 2),
             image_url=_t(o, "picture"),   # findtext берёт первую <picture> — она главная
             category_id=cid,
             product_url=_t(o, "url", ""),
@@ -166,6 +184,26 @@ def _demo() -> None:
 
     # YML топ-5 и подписчиков не несёт: секции пустые, import_all их не тронет.
     assert r["top5"] == [] and r["subscribers"] == []
+
+    # groster.me/anyquery: цена в копейках, на витрине рубли. 7200 → 72.00, 1351 → 13.51.
+    groster = parse(b"""<?xml version="1.0" encoding="utf-8"?>
+    <yml_catalog><shop>
+      <url>https://groster.me</url>
+      <offers><offer id="g1" available="true">
+        <categoryId>c</categoryId><price>7200</price><name>Napkin</name>
+      </offer></offers>
+    </shop></yml_catalog>""")
+    assert groster["products"][0].price == 72.0, groster["products"][0].price
+
+    # Тот же магазин, но цена уже в рублях с копейками — делитель не применяем.
+    rubles = parse(b"""<?xml version="1.0" encoding="utf-8"?>
+    <yml_catalog><shop>
+      <url>https://groster.me</url>
+      <offers><offer id="g2" available="true">
+        <categoryId>c</categoryId><price>72.50</price><name>Napkin</name>
+      </offer></offers>
+    </shop></yml_catalog>""")
+    assert rubles["products"][0].price == 72.5
 
     # Кривой файл → понятная ValueError, а не краш и не частичный импорт.
     bad = [
