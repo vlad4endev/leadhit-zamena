@@ -87,7 +87,7 @@
     }
     return '';
   }
-  function asset(name) { return assetBase() + '/wheel-assets/' + name; }
+  function asset(name) { return assetBase() + '/img/wheel/' + name; }
 
   // Композиция и цвета — от виджетов LeadHit Гростера (десктоп f409, мобильный f40c).
   function styleText() {

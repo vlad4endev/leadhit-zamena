@@ -75,6 +75,8 @@ ls db/migrations                                           # появились 
 # api + workers + mailer: mailer на host-network, без --force-recreate останется старый env/сеть
 docker compose up -d --build --force-recreate api workers mailer
 docker compose -f docker-compose.edge.yml up -d --force-recreate edge   # конфиг смонтирован файлом
+# hit.groster.me обслуживает не edge, а standalone nginx. Нужно, только если менялся его конфиг:
+# docker compose --profile standalone up -d --no-deps --force-recreate nginx
 bash deploy/check-mail.sh                                  # SMTP + api→mailer + callback
 ```
 Миграции применяются **после `git pull`** (до него файла на сервере просто нет) и до пересборки;
