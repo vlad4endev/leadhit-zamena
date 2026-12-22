@@ -141,7 +141,8 @@
 .gw-m-title{ margin:0 0 8px; padding:0; font:700 26px/1.18 Montserrat,sans-serif; letter-spacing:-.02em; color:#2b1038; text-align:center; text-wrap:balance; }
 .gw-m-sub{ margin:0 0 20px; padding:0; font:400 16px/1.4 Montserrat,sans-serif; color:#6d5f75; text-align:center; text-wrap:balance; }
 .gw-acc{ color:#a526cf; }
-.gw-bit{ position:absolute; left:50%; top:50%; width:9px; height:14px; border-radius:2px; pointer-events:none; z-index:5; }
+.gw-bits{ position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:100000; }
+.gw-bit{ position:absolute; width:9px; height:14px; border-radius:2px; }
 .gw-poc{ position:fixed; right:20px; bottom:100px; z-index:99998; width:64px; height:64px; border:0; padding:0; cursor:pointer; background:transparent center/64px no-repeat; filter:drop-shadow(0 6px 12px rgba(60,5,90,.32)); }
 .gw-poc-tip{ position:absolute; right:74px; top:50%; transform:translateY(-50%); white-space:nowrap; background:linear-gradient(135deg,#cf52f5,#9016b6); color:#fff; font:600 13px Montserrat,sans-serif; padding:10px 14px; border-radius:14px; }
 @media (min-width:701px){
@@ -511,9 +512,15 @@
     return { spin: onSpin, prizes: prizes, side: side };
   }
 
-  // Разлёт конфетти из центра колеса; элементы убирают себя сами.
+  // Разлёт конфетти из центра колеса. Свой слой с overflow:hidden: иначе падающие кусочки
+  // растягивают попап и мигает полоса прокрутки.
   function confetti(stage) {
     if (!stage.animate) return;
+    var box = stage.getBoundingClientRect();
+    var layer = document.createElement('div');
+    layer.className = 'gw-bits';
+    document.body.appendChild(layer);
+    setTimeout(function () { layer.remove(); }, 2300);
     var colors = ['#fecc00', '#bc39e5', '#ffffff', '#ff7ac6', '#7b5cff'];
     for (var i = 0; i < 36; i++) {
       (function (bit) {
@@ -521,13 +528,14 @@
         var x = Math.cos(a) * r, y = Math.sin(a) * r;
         bit.className = 'gw-bit';
         bit.style.background = colors[i % colors.length];
-        stage.appendChild(bit);
+        bit.style.left = box.left + box.width / 2 + 'px';
+        bit.style.top = box.top + box.height / 2 + 'px';
+        layer.appendChild(bit);
         bit.animate([
           { transform: 'translate(-50%,-50%) scale(.4)', opacity: 1 },
           { transform: 'translate(' + x + 'px,' + y + 'px) rotate(' + r * 2 + 'deg)', opacity: 1, offset: .55, easing: 'ease-in' },
           { transform: 'translate(' + x * 1.1 + 'px,' + (y + 150) + 'px) rotate(' + r * 4 + 'deg)', opacity: 0 },
-        ], { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(.1,.8,.3,1)' })
-          .onfinish = function () { bit.remove(); };
+        ], { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(.1,.8,.3,1)', fill: 'forwards' });
       })(document.createElement('i'));
     }
   }
