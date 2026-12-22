@@ -10,9 +10,10 @@
  *   <script>grosterWheel.mount('#wheel', { prizes: [...] });</script>
  *
  * Геометрия: сектор 0 начинается сверху (12 часов) и идёт по часовой. Центр
- * сектора i на угле (i+0.5)*seg. Стрелка неподвижна сверху (0°). Колесо крутим
- * по часовой на R градусов — чтобы центр сектора i встал под стрелку, нужно
- * R ≡ -(i+0.5)*seg (mod 360). sectorAtPointer — обратная функция (для теста).
+ * сектора i на угле (i+0.5)*seg. Стрелка неподвижна справа (90°): подписи идут
+ * вдоль радиуса, поэтому выигравший сектор читается горизонтально. Чтобы центр
+ * сектора i встал под стрелку, нужно R ≡ 90-(i+0.5)*seg (mod 360).
+ * sectorAtPointer — обратная функция (для теста).
  */
 (function (root) {
   'use strict';
@@ -32,7 +33,7 @@
   }
 
   // Угол поворота (град), чтобы центр сектора index встал под стрелку.
-  // pointerDeg: 0 — стрелка сверху, 90 — справа (десктоп LeadHit). turns — полные обороты (>=0).
+  // pointerDeg: 0 — стрелка сверху, 90 — справа. turns — полные обороты (>=0).
   function targetRotation(index, n, turns, pointerDeg) {
     var seg = 360 / n;
     return (turns || 0) * 360 + (pointerDeg || 0) - (index + 0.5) * seg;
@@ -65,6 +66,13 @@
     });
   }
 
+  // Заголовок из админки может содержать акцент <span class="acc">…</span> и <br>; остальное — текст.
+  function richText(s) {
+    return esc(s)
+      .replace(/&lt;span class=&quot;acc&quot;&gt;([\s\S]*?)&lt;\/span&gt;/g, '<span class="gw-acc">$1</span>')
+      .replace(/&lt;br\s*\/?&gt;/g, '<br>');
+  }
+
   // Все стили виджета живут здесь (single source): на чужом сайте нет wheel.html,
   // Адрес картинок = origin wheel.js. На витрине скрипт грузится с hit.groster.me.
   function assetBase() {
@@ -81,88 +89,82 @@
   }
   function asset(name) { return assetBase() + '/wheel-assets/' + name; }
 
-  // Оформление снято с виджетов LeadHit Гростера: десктоп f409, мобильный f40c.
+  // Композиция и цвета — от виджетов LeadHit Гростера (десктоп f409, мобильный f40c).
   function styleText() {
     return `
-.gw-root, .gw-modal-card, .gw-poc {
-  --purple:#bc39e5; --purple-d:#9016b6; --yellow:#fecc00; --btn:#ffdb48;
-  font-family: Montserrat, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-}
-.gw-root{ display:grid; grid-template-columns:minmax(240px,420px) minmax(240px,1fr); gap:18px 28px; align-items:center; }
-.gw-stage { position:relative; width:min(100%,420px); aspect-ratio:1; margin:0 auto; }
-.gw-svg { width:100%; height:100%; display:block; border-radius:50%; box-shadow:0 0 18px 0 #741ca94a; background:#9016b6; border:5px solid #9016b6; box-sizing:border-box; }
-.gw-wheel { transform-origin:250px 250px; transition:transform 5s cubic-bezier(.41,.1,.1,1); }
-.gw-label { font:700 16px Montserrat,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
-.gw-pointer { position:absolute; top:-10px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:14px solid transparent; border-right:14px solid transparent; border-top:28px solid #9016b6; z-index:3; }
-.gw-hub{ position:absolute; top:50%; left:50%; width:92px; height:92px; margin:-46px 0 0 -46px; border-radius:50%; background:#f6d7ff url("` + asset('win_2.png') + `") center/78% no-repeat; border:3px solid #9016b6; z-index:2; }
+.gw-root, .gw-modal-card, .gw-poc { font-family:Montserrat,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
+.gw-root *, .gw-modal-card, .gw-modal-card * { box-sizing:border-box; }
+.gw-root{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:28px; align-items:center; }
+.gw-stage{ position:relative; width:min(100%,420px); aspect-ratio:1; margin:0 auto; border-radius:50%; box-shadow:0 0 0 9px rgba(188,57,229,.20), 0 0 0 20px rgba(188,57,229,.09), 0 22px 48px rgba(70,8,100,.34); }
+.gw-svg{ width:100%; height:100%; display:block; overflow:visible; }
+.gw-wheel{ transform-origin:250px 250px; transition:transform 5s cubic-bezier(.16,.84,.22,1); }
+.gw-sector{ transition:opacity .45s ease; }
+.gw-wheel.gw-lit .gw-sector:not(.gw-hit){ opacity:.32; }
+.gw-label{ font-family:Montserrat,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; font-weight:700; letter-spacing:-.01em; }
+.gw-pointer{ position:absolute; top:50%; right:-7%; width:14%; transform:translateY(-50%); transform-origin:82% 50%; z-index:3; filter:drop-shadow(0 4px 7px rgba(60,5,90,.42)); }
+.gw-pointer svg{ display:block; width:100%; height:auto; }
+.gw-stage.gw-spin .gw-pointer{ animation:gw-tick .13s ease-in-out infinite alternate; }
+@keyframes gw-tick{ from{ transform:translateY(-50%) rotate(-5deg); } to{ transform:translateY(-50%) rotate(5deg); } }
+.gw-hub{ position:absolute; inset:38.5%; border-radius:50%; background:#fff url("` + asset('win_2.png') + `") center/68% no-repeat; box-shadow:0 0 0 5px rgba(255,255,255,.45), 0 8px 20px rgba(60,5,90,.34); z-index:2; }
 .gw-side{ min-width:0; }
 .gw-lead{ margin:0; text-align:left; }
-.gw-email{ width:100%; box-sizing:border-box; padding:14px 18px; border-radius:40px; font-size:15px; font-family:inherit; color:#585858; background:#fff; border:1px solid #d9d9d9; outline:none; }
-.gw-email::placeholder{ color:#9a9a9a; }
-.gw-email:focus{ border-color:#9016b6; box-shadow:0 0 14px 5px rgb(237 30 121 / 28%); }
-.gw-consent{ display:flex; align-items:flex-start; gap:9px; margin-top:12px; color:#585858; font-size:12.5px; line-height:1.4; cursor:pointer; }
-.gw-consent input{ margin-top:2px; accent-color:#9016b6; width:17px; height:17px; flex:none; }
-.gw-consent a{ color:#bc39e5; }
-.gw-error{ min-height:16px; margin-top:8px; color:#9016b6; font:600 13px/1.3 Montserrat,sans-serif; }
-.gw-btn{ display:block; width:100%; margin-top:14px; height:50px; border:0; border-radius:40px; cursor:pointer; background:#ffdb48; color:#fff; font:600 17px Montserrat,sans-serif; opacity:.6; }
-.gw-btn.gw-ready, .gw-btn:not(:disabled){ background:#bc39e5; opacity:1; }
-.gw-btn:hover:not(:disabled){ background:#9016b6; }
-.gw-btn:disabled{ cursor:default; }
-.gw-result { margin-top:16px; min-height:0; opacity:0; }
-.gw-result.gw-show{ opacity:1; }
-.gw-side.gw-done .gw-lead, .gw-side.gw-done > div:first-child{ display:none; }
-.gw-side.gw-done .gw-result{ margin-top:0; text-align:center; }
-.gw-won{ font-size:20px; font-weight:700; margin-bottom:8px; color:#000; }
-.gw-prize{ color:#bc39e5; border:2px dashed #bc39e5; font-weight:600; text-align:center; margin:16px 0; padding:16px; border-radius:30px; }
-.gw-code{ display:inline-flex; align-items:center; gap:12px; cursor:pointer; padding:12px 18px; border-radius:30px; font:700 18px ui-monospace,Menlo,monospace; color:#bc39e5; background:#fff; border:2px dashed #bc39e5; }
-.gw-copy{ font:700 11px/1 Montserrat,sans-serif; color:#fff; background:#bc39e5; padding:5px 10px; border-radius:50px; }
-.gw-hint{ margin-top:8px; color:#585858; font-size:14px; }
-.gw-modal-overlay{ position:fixed; inset:0; z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(55,55,55,.72); opacity:0; transition:opacity .25s ease; }
+.gw-email{ display:block; width:100%; height:54px; margin:0; padding:0 22px; border-radius:27px; font:500 16px Montserrat,sans-serif; color:#2b1038; background:#f7f3f9; border:1.5px solid #e6dcec; outline:none; box-shadow:none; transition:border-color .18s, box-shadow .18s, background .18s; }
+.gw-email::placeholder{ color:#85778d; opacity:1; }
+.gw-email:focus{ background:#fff; border-color:#bc39e5; box-shadow:0 0 0 4px rgba(188,57,229,.16); }
+.gw-email:disabled{ color:#6d5f75; }
+.gw-consent{ display:flex; align-items:flex-start; gap:10px; margin:14px 0 0; color:#6d5f75; font-size:12.5px; line-height:1.45; cursor:pointer; }
+.gw-consent input{ margin:0; accent-color:#a526cf; width:18px; height:18px; flex:none; cursor:pointer; }
+.gw-consent a{ color:#9016b6; text-decoration:underline; text-underline-offset:2px; }
+.gw-error{ min-height:18px; margin:6px 0; color:#c2185b; font:600 13px/18px Montserrat,sans-serif; }
+.gw-btn{ display:block; width:100%; height:56px; margin:0; padding:0 20px; border:0; border-radius:28px; cursor:pointer; color:#fff; background:linear-gradient(135deg,#cf52f5,#9016b6); font:700 17px Montserrat,sans-serif; box-shadow:0 10px 24px rgba(144,22,182,.34); transition:transform .16s, box-shadow .16s, background .2s; }
+.gw-btn:hover:not(:disabled){ transform:translateY(-2px); box-shadow:0 14px 30px rgba(144,22,182,.42); }
+.gw-btn:active:not(:disabled){ transform:none; }
+.gw-btn:focus-visible, .gw-close:focus-visible, .gw-code:focus-visible, .gw-poc:focus-visible{ outline:3px solid #fecc00; outline-offset:3px; }
+.gw-btn:disabled{ cursor:default; background:#efe5f4; color:#7d6589; box-shadow:none; }
+.gw-result{ text-align:center; }
+.gw-result.gw-show{ margin-top:16px; animation:gw-rise .45s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes gw-rise{ from{ opacity:0; transform:translateY(14px); } }
+.gw-side.gw-done .gw-lead, .gw-side.gw-done .gw-head{ display:none; }
+.gw-side.gw-done{ display:flex; flex-direction:column; justify-content:center; }
+.gw-side.gw-done .gw-result{ margin-top:0; }
+.gw-won{ font-size:26px; font-weight:700; line-height:1.2; letter-spacing:-.02em; color:#2b1038; }
+.gw-won-sub{ margin-top:6px; font-size:15px; color:#6d5f75; }
+.gw-prize{ margin:18px 0; padding:22px 16px; border-radius:22px; border:2px dashed #cf7bea; background:linear-gradient(135deg,#fbf0ff,#fff7d6); color:#9016b6; font-size:26px; font-weight:700; line-height:1.2; letter-spacing:-.02em; overflow-wrap:anywhere; }
+.gw-code{ display:inline-flex; align-items:center; gap:12px; margin-top:16px; cursor:pointer; padding:14px 18px; border-radius:18px; font:700 18px ui-monospace,Menlo,monospace; color:#9016b6; background:#fbf0ff; border:2px dashed #cf7bea; }
+.gw-copy{ font:700 11px/1 Montserrat,sans-serif; color:#fff; background:#9016b6; padding:6px 10px; border-radius:50px; }
+.gw-hint{ margin-top:10px; color:#6d5f75; font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
+.gw-modal-overlay{ position:fixed; inset:0; z-index:99999; display:flex; padding:28px 16px; overflow:auto; background:rgba(30,12,42,.62); -webkit-backdrop-filter:blur(7px); backdrop-filter:blur(7px); opacity:0; transition:opacity .25s ease; }
 .gw-modal-overlay.gw-open{ opacity:1; }
-.gw-modal-card{ position:relative; width:min(920px,96vw); max-height:94vh; overflow:visible; border-radius:48px; padding:0; background:transparent; box-shadow:none; color:#000; }
-.gw-close{ position:absolute; top:-18px; right:8px; width:36px; height:36px; border:0; border-radius:16px; cursor:pointer; background:#fff url("` + asset('close-button.svg') + `") center/18px no-repeat; box-shadow:0 0 12px #741ca94a; z-index:6; }
-.gw-close:hover{ opacity:.8; }
-.gw-m-title{ margin:0 0 8px; font-size:24px; font-weight:700; line-height:1.2; color:#000; text-align:center; }
-.gw-m-sub{ margin:0 0 16px; font-size:16px; font-weight:400; color:#000; text-align:center; line-height:1.35; }
-.gw-modal-card.gw-desk{ width:min(940px,96vw); height:460px; }
-.gw-modal-card.gw-desk .gw-close{ top:-22px; right:0; }
-.gw-modal-card.gw-desk .gw-popup-host,
-.gw-modal-card.gw-desk .gw-root{ height:100%; }
-.gw-modal-card.gw-desk .gw-root{
-  position:relative; display:block; width:min(760px,82%); height:400px; margin:36px 0 0 auto;
-  border-radius:48px; background:#ffd24a url("` + asset('wheel2.jpg') + `") 0 -48px/760px no-repeat;
-  box-shadow:0 0 18px 0 #741ca94a;
+.gw-modal-card{ position:relative; margin:auto; color:#2b1038; }
+.gw-close{ position:absolute; top:-10px; right:0; width:40px; height:40px; padding:0; border:0; border-radius:50%; cursor:pointer; background:#fff url("` + asset('close-button.svg') + `") center/13px no-repeat; box-shadow:0 6px 18px rgba(60,5,90,.26); z-index:6; transition:transform .2s; }
+.gw-close:hover{ transform:rotate(90deg); }
+.gw-m-title{ margin:0 0 8px; padding:0; font:700 26px/1.18 Montserrat,sans-serif; letter-spacing:-.02em; color:#2b1038; text-align:center; text-wrap:balance; }
+.gw-m-sub{ margin:0 0 20px; padding:0; font:400 16px/1.4 Montserrat,sans-serif; color:#6d5f75; text-align:center; text-wrap:balance; }
+.gw-acc{ color:#a526cf; }
+.gw-bit{ position:absolute; left:50%; top:50%; width:9px; height:14px; border-radius:2px; pointer-events:none; z-index:5; }
+.gw-poc{ position:fixed; right:20px; bottom:100px; z-index:99998; width:64px; height:64px; border:0; padding:0; cursor:pointer; background:transparent center/64px no-repeat; filter:drop-shadow(0 6px 12px rgba(60,5,90,.32)); }
+.gw-poc-tip{ position:absolute; right:74px; top:50%; transform:translateY(-50%); white-space:nowrap; background:linear-gradient(135deg,#cf52f5,#9016b6); color:#fff; font:600 13px Montserrat,sans-serif; padding:10px 14px; border-radius:14px; }
+@media (min-width:701px){
+  .gw-modal-card{ width:min(960px,94vw); }
+  .gw-modal-card .gw-root{ --w:min(47vw,480px,84vh); position:relative; grid-template-columns:var(--w) minmax(0,1fr); gap:clamp(20px,4vw,52px); padding:0 clamp(16px,3vw,32px) 0 0; }
+  .gw-modal-card .gw-root::before{ content:""; position:absolute; inset:38px 0 38px calc(var(--w) * .42); border-radius:40px; background:#ffd24a url("` + asset('wheel2.jpg') + `") right center/cover no-repeat; box-shadow:0 26px 60px rgba(40,5,60,.34); }
+  .gw-modal-card .gw-stage{ width:100%; }
+  .gw-modal-card .gw-side{ position:relative; margin:66px 0; padding:30px clamp(18px,2.6vw,30px); background:#fff; border-radius:28px; box-shadow:0 14px 36px rgba(110,60,0,.20); }
 }
-.gw-modal-card.gw-desk .gw-stage{ position:absolute; left:-158px; top:-40px; width:470px; height:470px; margin:0; z-index:2; }
-.gw-modal-card.gw-desk .gw-side{
-  position:absolute; right:22px; top:30px; width:400px; height:340px; box-sizing:border-box; z-index:1;
-  background:#fff; border-radius:20px; padding:26px 28px 18px; box-shadow:0 0 18px 0 #741ca94a;
-  display:flex; flex-direction:column; justify-content:center; overflow:hidden;
-}
-.gw-modal-card.gw-desk .gw-side.gw-done .gw-won{ font-size:22px; }
-.gw-modal-card.gw-desk .gw-side.gw-done .gw-prize{ margin:18px 0; }
-.gw-modal-card.gw-desk .gw-pointer{
-  top:50%; left:auto; right:-6px; transform:translateY(-50%);
-  border-top:13px solid transparent; border-bottom:13px solid transparent;
-  border-right:24px solid #9016b6; border-left:0;
-}
-.gw-modal-card.gw-desk .gw-label{ font-size:17px; }
-.gw-party{ display:none; }
-.gw-poc{ position:fixed; right:20px; bottom:100px; z-index:99998; width:64px; height:64px; border:0; padding:0; cursor:pointer; background:transparent center/64px no-repeat; }
-.gw-poc-tip{ position:absolute; right:72px; top:50%; transform:translateY(-50%); white-space:nowrap; background:#bc39e5; color:#fff; font:600 13px Montserrat,sans-serif; padding:8px 12px; border-radius:10px; }
 @media (max-width:700px){
-  .gw-modal-overlay{ padding:0; align-items:stretch; }
-  .gw-modal-card{ width:100%; max-width:none; min-height:100%; max-height:none; border-radius:0; padding:56px 16px 28px; background:#ffd84a url("` + asset('mob_dacha.jpg') + `") top center/cover no-repeat; }
-  .gw-root{ grid-template-columns:1fr; gap:12px; }
-  .gw-stage{ width:min(86vw,340px); }
-  .gw-side{ background:#fff; border-radius:20px; padding:16px; box-shadow:0 0 18px 0 #741ca94a; }
-  .gw-close{ top:6px; right:6px; width:40px; height:40px; }
-  .gw-m-title, .gw-m-sub{ color:#585858; }
-  .gw-m-title{ font-size:22px; }
-  .gw-email{ border-radius:5px; }
-  .gw-btn{ border-radius:8px; font-weight:400; }
-  .gw-label{ font-size:12px; }
-  .gw-party{ display:block; width:72px; margin:0 auto 4px; }
+  .gw-modal-overlay{ padding:0; }
+  .gw-modal-card{ width:100%; height:max-content; min-height:100%; margin:0; display:flex; padding:48px 16px 24px; background:#ffd84a url("` + asset('mob_dacha.jpg') + `") top center/cover no-repeat; }
+  .gw-modal-card .gw-popup-host{ width:100%; margin:auto; }
+  .gw-modal-card .gw-root{ grid-template-columns:minmax(0,1fr); gap:36px; }
+  .gw-modal-card .gw-stage{ width:min(80vw,42vh,350px); }
+  .gw-modal-card .gw-side{ position:relative; width:100%; max-width:440px; margin:0 auto; background:#fff; border-radius:26px; padding:22px 18px; box-shadow:0 14px 36px rgba(110,60,0,.22); }
+  .gw-close{ position:fixed; top:10px; right:10px; }
+  .gw-m-title{ font-size:23px; }
+  .gw-m-sub{ font-size:15px; margin-bottom:16px; }
+}
+@media (prefers-reduced-motion:reduce){
+  .gw-stage.gw-spin .gw-pointer, .gw-result.gw-show{ animation:none; }
+  .gw-btn, .gw-close, .gw-sector{ transition:none; }
 }
 `;
   }
@@ -221,6 +223,34 @@
     return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#3a1152' : '#ffffff';
   }
 
+  // Подпись сектора: до двух строк. Число в конце («Скидка 10%») выносим крупно второй
+  // строкой, остальное делим поровну. Кегль считаем от длины строки и ширины сектора:
+  // секторов из админки может быть до 12, а подписи — любые.
+  function labelLines(label, seg) {
+    var words = String(label || '').trim().split(/\s+/);
+    var last = words[words.length - 1];
+    var accent = words.length > 1 && /\d/.test(last);
+    var lines = [words.join(' ')];
+    if (accent) lines = [words.slice(0, -1).join(' '), last];
+    else if (words.length > 1) {
+      var best = Infinity;
+      for (var i = 1; i < words.length; i++) {
+        var a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
+        if (Math.max(a.length, b.length) < best) { best = Math.max(a.length, b.length); lines = [a, b]; }
+      }
+    }
+    var LEN = 132;                                                // место вдоль радиуса между втулкой и ободом
+    var room = 2 * 105 * Math.tan(Math.min(seg, 90) * Math.PI / 360) * 0.86; // высота у внутреннего края подписи
+    var weights = accent ? [1, 1.7] : lines.map(function () { return 1; });
+    var sum = weights.reduce(function (x, y) { return x + y; }, 0);
+    return lines.map(function (t, k) {
+      var cap = (accent ? 21 : 22) * weights[k];
+      return { text: t, size: Math.min(cap, LEN / (Math.max(t.length, 1) * 0.66), room / (sum * 1.08) * weights[k]) };
+    });
+  }
+
+  var uid = 0; // id градиентов: на странице админки могут жить превью и попап одновременно
+
   function mount(target, opts) {
     opts = opts || {};
     injectStyles();
@@ -228,34 +258,51 @@
     if (!host) throw new Error('grosterWheel: контейнер не найден');
     var prizes = (opts.prizes && opts.prizes.length) ? opts.prizes : DEFAULT_PRIZES;
     var n = prizes.length, seg = 360 / n;
-    var R = 220, CX = 250, CY = 250; // радиус колеса и центр в системе viewBox 500x500
+    var R = 230, CX = 250, CY = 250; // радиус секторов и центр в системе viewBox 500x500
     var rnd = opts.random || Math.random;
     var onWin = opts.onWin || function () {};
 
     // --- SVG колеса ---
-    var svg = el('svg', { viewBox: '0 0 500 500', class: 'gw-svg' });
+    var svg = el('svg', { viewBox: '0 0 500 500', class: 'gw-svg', 'aria-hidden': 'true' });
+    var gid = 'gw' + (++uid);
+    svg.innerHTML =
+      '<defs><linearGradient id="' + gid + 'r" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#d768fa"/><stop offset="1" stop-color="#7a0f9e"/></linearGradient>' +
+      '<radialGradient id="' + gid + 's"><stop offset=".22" stop-color="#3c055a" stop-opacity=".14"/>' +
+        '<stop offset=".42" stop-color="#3c055a" stop-opacity="0"/><stop offset=".84" stop-color="#3c055a" stop-opacity="0"/>' +
+        '<stop offset="1" stop-color="#3c055a" stop-opacity=".14"/></radialGradient></defs>' +
+      '<circle cx="250" cy="250" r="250" fill="url(#' + gid + 'r)"/><circle cx="250" cy="250" r="230" fill="#fff"/>';
     var wheel = el('g', { class: 'gw-wheel' }); // вращаем этот слой
+    var sectors = [];
     for (var i = 0; i < n; i++) {
-      var a0 = i * seg, a1 = (i + 1) * seg, mid = a0 + seg / 2;
+      var a0 = i * seg, mid = a0 + seg / 2;
       var fill = prizes[i].color || (i % 2 ? '#fecc00' : '#bc39e5');
-      wheel.appendChild(el('path', {
-        d: sectorPath(CX, CY, R, a0, a1),
-        fill: fill, stroke: '#ffffff', 'stroke-width': 3,
-      }));
-      var tp = polar(CX, CY, R * 0.62, mid);
-      // Как на колесе LeadHit: подпись идёт вдоль радиуса, нижние сектора вверх ногами.
-      var rot = mid;
-      var txt = el('text', {
-        x: tp[0].toFixed(1), y: tp[1].toFixed(1),
-        transform: 'rotate(' + rot + ' ' + tp[0].toFixed(1) + ' ' + tp[1].toFixed(1) + ')',
-        'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'gw-label',
-        fill: prizes[i].text || textOn(fill),
+      var g = el('g', { class: 'gw-sector' });
+      g.appendChild(el('path', { d: sectorPath(CX, CY, R, a0, a0 + seg), fill: fill, stroke: '#ffffff', 'stroke-width': 2.5 }));
+      // Локальная система: ось X идёт от центра к ободу по середине сектора.
+      var lab = el('g', { transform: 'rotate(' + (mid - 90).toFixed(2) + ' 250 250)' });
+      var lines = labelLines(prizes[i].label, seg);
+      var h = lines.reduce(function (sum, l) { return sum + l.size * 1.08; }, 0);
+      var y = CY - h / 2;
+      lines.forEach(function (l) {
+        var t = el('text', {
+          x: 388, y: (y + l.size * 0.9).toFixed(1), 'text-anchor': 'middle', class: 'gw-label',
+          style: 'font-size:' + l.size.toFixed(1) + 'px', fill: prizes[i].text || textOn(fill),
+        });
+        t.textContent = l.text;
+        lab.appendChild(t);
+        y += l.size * 1.08;
       });
-      txt.textContent = prizes[i].label;
-      wheel.appendChild(txt);
+      g.appendChild(lab);
+      wheel.appendChild(g);
+      sectors.push(g);
+    }
+    for (var d = 0; d < n; d++) { // точки на ободе по границам секторов: видно скорость вращения
+      var dot = polar(CX, CY, 240, d * seg);
+      wheel.appendChild(el('circle', { cx: dot[0].toFixed(1), cy: dot[1].toFixed(1), r: 4.5, fill: '#ffe07a' }));
     }
     svg.appendChild(wheel);
-    svg.appendChild(el('circle', { cx: CX, cy: CY, r: R, fill: 'none', stroke: '#9016b6', 'stroke-width': 10 }));
+    svg.appendChild(el('circle', { cx: CX, cy: CY, r: R, fill: 'url(#' + gid + 's)', 'pointer-events': 'none' }));
 
     host.innerHTML = '';
     host.classList.add('gw-root');
@@ -270,6 +317,8 @@
     stage.className = 'gw-stage';
     var pointer = document.createElement('div');
     pointer.className = 'gw-pointer';
+    pointer.innerHTML = '<svg viewBox="0 0 80 56" aria-hidden="true"><path d="M5 28 38 7.9A23 23 0 1 1 38 48.1Z" ' +
+      'fill="#5f0c80" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><circle cx="49" cy="28" r="7.5" fill="#fecc00"/></svg>';
     var hub = document.createElement('div');
     hub.className = 'gw-hub';
     stage.appendChild(svg);
@@ -300,11 +349,14 @@
     var errEl = lead.querySelector('.gw-error');
     var btn = lead.querySelector('.gw-btn');
 
-    // Длительность анимации. Держать в синхроне с transition у .gw-wheel в wheel.html.
-    // ponytail: жёстко заданная константа — если поменяете css-transition, поменяйте и тут.
-    var DURATION_MS = opts.durationMs || 5000;
-    var pointerDeg = opts.pointer === 'right' ? 90 : 0;
-    var spinning = false, spent = 0; // spent — накопленный угол, чтобы всегда крутить «вперёд»
+    var calm = root.matchMedia && root.matchMedia('(prefers-reduced-motion:reduce)').matches;
+    var DURATION_MS = opts.durationMs || (calm ? 1 : 5000);
+    var POINTER = 90;
+    var btnText = btn.textContent;
+    // spent — накопленный угол, чтобы всегда крутить «вперёд». На старте под стрелкой центр сектора 0.
+    var spinning = false, spent = targetRotation(0, n, 0, POINTER);
+    wheel.style.transitionDuration = DURATION_MS + 'ms';
+    wheel.style.transform = 'rotate(' + spent.toFixed(2) + 'deg)';
     var captured = false;            // лид уже отправлен → повторные спины без нового POST
     var done = false;                // попытка израсходована (реальный приз) → колесо заблокировано
     var bonus = false;               // выпал «Ещё разок» → разрешён один доп. прокрут
@@ -314,7 +366,6 @@
       if (spinning || done) return;
       var ok = captured || gateOk();
       btn.disabled = !ok;
-      btn.classList.toggle('gw-ready', ok);
     }
     emailEl.addEventListener('input', function () { errEl.textContent = ''; syncBtn(); });
     consentEl.addEventListener('change', function () { errEl.textContent = ''; syncBtn(); });
@@ -369,12 +420,16 @@
       btn.disabled = true;
       result.className = 'gw-result';
       result.innerHTML = '';
-      side.classList.remove('gw-done');
+      wheel.classList.remove('gw-lit');
+      sectors.forEach(function (g) { g.classList.remove('gw-hit'); });
+      stage.classList.add('gw-spin');
+      side.style.minHeight = side.offsetHeight + 'px'; // результат короче формы — карточка не должна прыгать
+      btn.textContent = 'Дождитесь результата';
 
       var idx = pickWeighted(prizes, rnd());
       var turns = 5 + Math.floor(rnd() * 3);           // 5–7 полных оборотов
       var jitter = (rnd() - 0.5) * seg * 0.7;           // не робот: ±0.35 сектора, стрелка остаётся внутри
-      var base = targetRotation(idx, n, turns, pointerDeg) + jitter;
+      var base = targetRotation(idx, n, turns, POINTER) + jitter;
       // Крутим всегда вперёд от текущего накопленного угла.
       var next = spent + ((base - (spent % 360)) % 360 + 360) % 360 + turns * 360;
       spent = next;
@@ -386,13 +441,17 @@
     function finish() {
       if (!spinning) return;
       spinning = false;
-      var idx = sectorAtPointer(spent, n, pointerDeg);
+      var idx = sectorAtPointer(spent, n, POINTER);
       var prize = prizes[idx];
+      stage.classList.remove('gw-spin');
+      sectors[idx].classList.add('gw-hit');
+      wheel.classList.add('gw-lit');
+      btn.textContent = btnText;
       showResult(prize);
       onWin(prize, idx);
       // «Ещё разок» → бонус-прокрут (попытка не израсходована); иначе колесо заблокировано.
-      if (prize.respin) { bonus = true; done = false; btn.disabled = false; btn.classList.add('gw-ready'); }
-      else { bonus = false; done = true; btn.disabled = true; btn.classList.remove('gw-ready'); side.classList.add('gw-done'); sendPrize(prize); }
+      if (prize.respin) { bonus = true; done = false; btn.disabled = false; }
+      else { bonus = false; done = true; btn.disabled = true; side.classList.add('gw-done'); if (!calm) confetti(stage); sendPrize(prize); }
     }
 
     // Письмо с промокодом на захваченный email. Best-effort: код и так на экране,
@@ -407,16 +466,12 @@
         body: JSON.stringify({ email: emailEl.value.trim(), code: prize.code, label: prize.label }),
       }).then(function (r) {
         if (!r.ok) { fallback(); return; }
-        result.innerHTML =
-          '<div class="gw-won">Поздравляем! Ваш выигрыш:</div>' +
-          '<div class="gw-prize">' + esc(prize.label) + '</div>' +
-          '<div class="gw-hint">Мы отправили вам на почту письмо с подробной информацией.</div>';
+        result.querySelector('.gw-hint').textContent = 'Мы отправили вам на почту письмо с подробной информацией.';
       }).catch(fallback);
     }
 
     function showResult(prize) {
       result.className = 'gw-result gw-show';
-      if (!prize.respin) side.classList.add('gw-done');
       if (!prize.code) { // «пустой» сектор (напр. «Ещё разок»)
         result.innerHTML = '<div class="gw-won">' + esc(prize.label) + '</div>' +
           '<div class="gw-hint">Крутаните ещё раз 🎡</div>';
@@ -425,7 +480,7 @@
       // Демо без бэка — показываем код (письма не будет). Прод — код прячем, уходит письмом.
       if (endpoint === false) { showCode(prize, 'Промокод скопируется по клику'); return; }
       result.innerHTML =
-        '<div class="gw-won">Поздравляем! Ваш выигрыш:</div>' +
+        '<div class="gw-won">Поздравляем!</div><div class="gw-won-sub">Ваш выигрыш</div>' +
         '<div class="gw-prize">' + esc(prize.label) + '</div>' +
         '<div class="gw-hint">Отправляем письмо на ' + esc(emailEl.value.trim()) + '…</div>';
     }
@@ -456,6 +511,27 @@
     return { spin: onSpin, prizes: prizes, side: side };
   }
 
+  // Разлёт конфетти из центра колеса; элементы убирают себя сами.
+  function confetti(stage) {
+    if (!stage.animate) return;
+    var colors = ['#fecc00', '#bc39e5', '#ffffff', '#ff7ac6', '#7b5cff'];
+    for (var i = 0; i < 36; i++) {
+      (function (bit) {
+        var a = Math.random() * Math.PI * 2, r = 140 + Math.random() * 190;
+        var x = Math.cos(a) * r, y = Math.sin(a) * r;
+        bit.className = 'gw-bit';
+        bit.style.background = colors[i % colors.length];
+        stage.appendChild(bit);
+        bit.animate([
+          { transform: 'translate(-50%,-50%) scale(.4)', opacity: 1 },
+          { transform: 'translate(' + x + 'px,' + y + 'px) rotate(' + r * 2 + 'deg)', opacity: 1, offset: .55, easing: 'ease-in' },
+          { transform: 'translate(' + x * 1.1 + 'px,' + (y + 150) + 'px) rotate(' + r * 4 + 'deg)', opacity: 0 },
+        ], { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(.1,.8,.3,1)' })
+          .onfinish = function () { bit.remove(); };
+      })(document.createElement('i'));
+    }
+  }
+
   // Попап-оверлей: колесо всплывает поверх сайта (адаптивно), а не отдельной страницей.
   // opts те же, что у mount (endpoint/onWin/prizes/random) + title/subtitle/onceDays/force/onClose.
   function popup(opts) {
@@ -475,7 +551,10 @@
     var overlay = document.createElement('div');
     overlay.className = 'gw-modal-overlay';
     var card = document.createElement('div');
-    card.className = 'gw-modal-card' + (mobile ? '' : ' gw-desk');
+    card.className = 'gw-modal-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', 'Колесо фортуны');
     var title = opts.title || 'Испытайте удачу и выиграйте приз!';
     var sub = opts.subtitle || 'Введите свой e-mail и вращайте колесо!';
     // Мобильный виджет LeadHit короче: конфиг один, тексты на узком экране свои.
@@ -483,7 +562,6 @@
     if (mobile && sub === 'Введите свой e-mail и вращайте колесо!') sub = 'Введите почту и крутите колесо';
     card.innerHTML =
       '<button class="gw-close" type="button" aria-label="Закрыть"></button>' +
-      '<img class="gw-party" alt="" src="' + asset('win_2.png') + '">' +
       '<div class="gw-popup-host"></div>';
     overlay.appendChild(card);
     document.body.appendChild(overlay);
@@ -503,15 +581,15 @@
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); }); // клик по фону
     document.addEventListener('keydown', onKey);
 
-    if (!mobile) opts.pointer = 'right';
     var api = mount(card.querySelector('.gw-popup-host'), opts);
     if (api.side) {
       var head = document.createElement('div');
-      var subHtml = esc(sub);
+      head.className = 'gw-head';
+      var subHtml = richText(sub);
       if (!mobile && sub === 'Введите свой e-mail и вращайте колесо!') {
         subHtml = 'Введите свой e-mail<br>и вращайте колесо!';
       }
-      head.innerHTML = '<h2 class="gw-m-title">' + esc(title) + '</h2><p class="gw-m-sub">' + subHtml + '</p>';
+      head.innerHTML = '<h2 class="gw-m-title">' + richText(title) + '</h2><p class="gw-m-sub">' + subHtml + '</p>';
       api.side.insertBefore(head, api.side.firstChild);
     }
     api.close = close;
