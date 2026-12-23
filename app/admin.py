@@ -36,13 +36,19 @@ class ConfigPatch(BaseModel):
 
 @router.get("/config")
 async def get_config() -> list[dict]:
-    rows = await db.pool().fetch("SELECT service, enabled, params FROM service_config ORDER BY service")
+    rows = await db.pool().fetch(
+        """SELECT c.service, c.enabled, c.params,
+                  (SELECT max(e.sent_at) FROM email_log e
+                    WHERE e.service = c.service AND e.sent_at IS NOT NULL) AS last_sent_at
+           FROM service_config c ORDER BY c.service"""
+    )
     out = []
     for r in rows:
         raw = r["params"] if isinstance(r["params"], dict) else json.loads(r["params"])
         # Мердж дефолтов: редактор всегда видит полный набор полей (отправитель/тема/тайминг).
         params = {**svc_config.DEFAULTS.get(r["service"], {}), **raw}
-        out.append({"service": r["service"], "enabled": r["enabled"], "params": params})
+        out.append({"service": r["service"], "enabled": r["enabled"], "params": params,
+                    "last_sent_at": _iso(r["last_sent_at"])})
     return out
 
 
