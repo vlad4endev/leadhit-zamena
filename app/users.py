@@ -102,6 +102,7 @@ _PATH_RULES: list[tuple[str, Any]] = [
     ("/admin/leads", "leads"),
     ("/admin/lead/", "leads"),
     ("/admin/audience", "leads"),
+    ("/admin/import-leads", "leads"),
     ("/admin/scenario-meta", "services"),
     ("/admin/scenario/", "services"),
     ("/admin/services-summary", "services"),

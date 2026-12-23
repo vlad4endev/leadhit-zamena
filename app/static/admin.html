@@ -2764,31 +2764,54 @@ async function viewLeads(){
   const [a,list]=await Promise.all([j('/admin/audience'),j('/admin/leads?'+qs)]);
   const tile=(l,n,s)=>`<div class="tile"><div class="l">${l}</div><div class="n">${num(n)}</div><div class="s">${s}</div></div>`;
   const opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
+  const flags=l=>[
+    l.opened_emails?'<span class="pill opened">читает</span>':'',
+    l.clicked_links?'<span class="pill clicked">кликает</span>':'',
+    (l.has_order||l.last_purchase_at)?'<span class="pill live">заказ</span>':'',
+  ].filter(Boolean).join(' ')||'<span class="mono" style="color:var(--muted)">—</span>';
   const rows=list.map(l=>`<tr onclick="location.hash='#/lead/'+encodeURIComponent('${esc(l.user_id)}')" style="cursor:pointer">
-    <td><span style="color:var(--accent);font-weight:600">${esc(l.email||l.user_id)}</span></td>
+    <td><span style="color:var(--accent);font-weight:600">${esc(l.email||l.phone||l.user_id)}</span>
+      ${l.name?`<div class="svc-sub">${esc(l.name)}${l.city?' · '+esc(l.city):''}</div>`:''}</td>
     <td><span class="pill ${l.is_unsubscribed?'unsubscribed':'sent'}">${l.is_unsubscribed?'отписан':'подписан'}</span></td>
-    <td>${l.source==='wheel'?`<span class="pill live">🎡 Колесо</span>${l.wheel_prize?` <span class="mono" style="color:var(--muted)">${esc(l.wheel_prize)}</span>`:''}`:'<span class="mono" style="color:var(--muted)">—</span>'}</td>
+    <td>${flags(l)}</td>
+    <td>${l.source==='wheel'?`<span class="pill live">🎡 Колесо</span>${l.wheel_prize?` <span class="mono" style="color:var(--muted)">${esc(l.wheel_prize)}</span>`:''}`:(l.source==='leadhit'?'<span class="pill">LeadHit</span>':'<span class="mono" style="color:var(--muted)">—</span>')}</td>
     <td class="mono">${esc(l.category||'—')}</td>
     <td class="mono">${l.last_purchase_at?esc(new Date(l.last_purchase_at).toLocaleDateString('ru-RU')):'—'}</td>
     <td class="mono">${l.consent_at?esc(new Date(l.consent_at).toLocaleDateString('ru-RU')):'—'}</td></tr>`).join('');
   $('view').innerHTML=`<section><div class="grid tiles">
     ${tile('Всего',a.total,'лидов в базе')}
-    ${tile('С email',a.with_email,'можно достать письмом')}
+    ${tile('Можно слать',a.mailable,'email, согласие, не отписан')}
     ${tile('Отписаны',a.unsubscribed,'исключены из рассылок')}
-    ${tile('Согласие 152-ФЗ',a.consented,'consent зафиксирован')}
-    ${tile('С покупками',a.with_purchase,'есть история заказов')}
+    ${tile('Читают письма',a.opened,'открывали рассылку')}
+    ${tile('Переходят по ссылкам',a.clicked,'кликали в письме')}
+    ${tile('Совершили заказ',a.with_purchase,'есть история заказов')}
   </div></section>
   <section><div class="eyebrow"><h2>Список лидов</h2><span class="rule"></span></div>
     <div class="filters">
-      <input class="inp wide" type="search" placeholder="поиск по email или id" value="${esc(leadFilter.q)}"
+      <input class="inp wide" type="search" placeholder="поиск по email, имени, телефону или id" value="${esc(leadFilter.q)}"
         oninput="leadFilter.q=this.value;leadFilter.page=0; clearTimeout(window._lt); window._lt=setTimeout(viewLeads,300)">
       <select class="inp" onchange="leadFilter.page=0;leadFilter.status=this.value;viewLeads()">
-        ${opt('','Все',leadFilter.status)}${opt('subscribed','Подписаны',leadFilter.status)}${opt('unsubscribed','Отписаны',leadFilter.status)}${opt('wheel','🎡 Колесо фортуны',leadFilter.status)}</select>
+        ${opt('','Все',leadFilter.status)}${opt('mailable','Можно слать',leadFilter.status)}${opt('subscribed','Подписаны',leadFilter.status)}${opt('unsubscribed','Отписаны',leadFilter.status)}${opt('opened','Читают письма',leadFilter.status)}${opt('clicked','Переходят по ссылкам',leadFilter.status)}${opt('ordered','Совершили заказ',leadFilter.status)}${opt('wheel','🎡 Колесо фортуны',leadFilter.status)}</select>
+      <input type="file" id="leadCsv" accept=".csv,text/csv" multiple style="display:none" onchange="importLeadCsv(this)">
+      <button class="btn primary" onclick="document.getElementById('leadCsv').click()">Импорт CSV LeadHit</button>
     </div>
+    <p class="legend" style="margin:0 2px 10px">Загрузите срезы LeadHit: общая база, не отписаны, отписаны, читают письма, переходят по ссылкам, совершили заказ. Отписанным письма не уходят; покупателям Best Offer считает интервал «после покупки».</p>
     ${list.length?`<div class="tablewrap"><table><thead><tr>
-      <th>Лид</th><th>Статус</th><th>Источник</th><th>Категория покупки</th><th>Последняя покупка</th><th>Согласие</th>
+      <th>Лид</th><th>Статус</th><th>Сегменты</th><th>Источник</th><th>Категория покупки</th><th>Последняя покупка</th><th>Согласие</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`+pager(leadFilter.page,list.length>=LEAD_LIM,'leadsPage'):'<div class="tablewrap"><div class="empty">'+(leadFilter.q||leadFilter.status||leadFilter.page?'Лиды не найдены.':'База лидов пуста.')+'</div></div>'+(leadFilter.page?pager(leadFilter.page,false,'leadsPage'):'')}
   </section>`;
+}
+async function importLeadCsv(input){
+  const picked=[...(input.files||[])]; input.value='';
+  if(!picked.length)return;
+  toast('Импорт лидов…');
+  const files=await Promise.all(picked.map(async f=>({name:f.name,text:await f.text()})));
+  const r=await j('/admin/import-leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files})});
+  if(r.ok){
+    const c=r.imported||{};
+    toast(`Лиды: ${c.profiles||0} профилей, можно слать ${c.mailable||0}, отписаны ${c.unsubscribed||0}`);
+    viewLeads();
+  } else toast(`Импорт лидов: ${r.reason||'ошибка'}`);
 }
 
 async function viewEmail(id){
@@ -2853,9 +2876,18 @@ async function viewLead(uid){
     <div class="grid" style="grid-template-columns:1fr 1fr">
       <div><div class="eyebrow"><h2>Профиль</h2><span class="rule"></span></div><div class="card">
         ${f('Email', p.email||'—')}
+        ${f('Имя', p.name||'—')}
+        ${f('Телефон', p.phone||'—')}
+        ${f('Город', p.city||'—')}
+        ${f('Адрес', p.address||'—')}
         ${f('Статус', p.is_unsubscribed?'отписан':'подписан')}
         ${f('Согласие 152-ФЗ', dt2(p.consent_at))}
+        ${f('Читает письма', p.opened_emails?'да':'нет')}
+        ${f('Переходит по ссылкам', p.clicked_links?'да':'нет')}
+        ${f('Совершил заказ', p.has_order||p.last_purchase_at?'да':'нет')}
+        ${f('Визитов', p.visits||0)}
         ${p.source==='wheel'?f('Участие в колесе', dt2(p.wheel_spun_at))+f('Приз (промокод)', p.wheel_prize||'—'):''}
+        ${p.source==='leadhit'?f('Источник', 'LeadHit'):''}
         ${f('Категория покупки', p.category||'—')}
         ${f('Указатель ротации', p.rotation||'—')}
       </div></div>

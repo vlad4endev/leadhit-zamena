@@ -89,6 +89,7 @@ docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/006_d
 docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/007_activity_log.sql
 docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/008_email_log_body.sql
 docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/009_admin_users.sql
+docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/010_leadhit_leads.sql
 ```
 Признак, что обновление реально применилось: в сборке `COPY app ./app` **без** `CACHED`, новый sha
 образа и `Recreated`/`Started` у контейнеров. Если `CACHED` и `Running` — `git pull` не принёс
@@ -135,6 +136,7 @@ NPM закэшировал ошибку: у прокси-хоста включё
   docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/007_activity_log.sql
   docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/008_email_log_body.sql
   docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/009_admin_users.sql
+  docker compose exec -T db psql -U grosterhit -d grosterhit < db/migrations/010_leadhit_leads.sql
 ```
   Без `003` индикатор связи в админке останется в состоянии «тег не грузился» (таблицы нет —
   счётчик молча не пишется), остальное работает. Без `004`–`006` и без `location /img/` в

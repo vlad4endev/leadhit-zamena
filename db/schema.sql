@@ -59,9 +59,24 @@ CREATE TABLE subscribers (
     last_sent_best_offer_at    TIMESTAMPTZ,
     last_sent_cart_at          TIMESTAMPTZ,
     last_sent_postsale_at      TIMESTAMPTZ,
-    last_any_trigger_at        TIMESTAMPTZ                  -- антидубль (1 триггер/день)
+    last_any_trigger_at        TIMESTAMPTZ,                 -- антидубль (1 триггер/день)
+    name                       TEXT,
+    phone                      TEXT,
+    city                       TEXT,
+    region                     TEXT,
+    address                    TEXT,
+    visits                     INT NOT NULL DEFAULT 0,
+    lead_status                TEXT,
+    first_seen_at              TIMESTAMPTZ,
+    last_seen_at               TIMESTAMPTZ,
+    opened_emails              BOOLEAN NOT NULL DEFAULT FALSE, -- LeadHit: читают письма
+    clicked_links              BOOLEAN NOT NULL DEFAULT FALSE, -- LeadHit: переходят по ссылкам
+    has_order                  BOOLEAN NOT NULL DEFAULT FALSE, -- LeadHit: совершили заказ
+    lead_source                TEXT
 );
 CREATE INDEX subscribers_email_idx ON subscribers(email) WHERE email IS NOT NULL;
+CREATE INDEX subscribers_email_lower_idx ON subscribers (lower(email)) WHERE email IS NOT NULL;
+CREATE INDEX subscribers_phone_idx ON subscribers (phone) WHERE phone IS NOT NULL;
 
 -- Зеркало/реплика заказов магазина (нового сбора нет).
 CREATE TABLE orders (
