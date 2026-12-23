@@ -158,11 +158,13 @@ async def queue() -> dict:
 @router.get("/leads")
 async def leads(q: Optional[str] = None, status: Optional[str] = None,
                 limit: int = 50, offset: int = 0) -> list[dict]:
-    """Список лидов с поиском (email/id) и фильтром статуса — как «Все лиды» в LeadHit."""
+    """Список лидов с поиском (email/id/имя/телефон) и фильтром сегмента LeadHit."""
     rows = await db.pool().fetch(
         """SELECT s.user_id, s.email, s.is_unsubscribed, s.consent_at,
                   s.last_purchase_at, s.last_purchase_category_id,
                   s.wheel_spun_at, s.wheel_prize_code,
+                  s.name, s.phone, s.city, s.opened_emails, s.clicked_links, s.has_order,
+                  s.visits, s.lead_source,
                   (SELECT count(*) FROM orders o WHERE o.user_id = s.user_id) AS orders_count,
                   (SELECT COALESCE(SUM(
                        (SELECT COALESCE(SUM((i->>'price')::numeric*(i->>'qty')::int),0)
@@ -171,10 +173,16 @@ async def leads(q: Optional[str] = None, status: Optional[str] = None,
                   (SELECT count(*) FROM email_log e
                      WHERE e.user_id = s.user_id AND e.sent_at IS NOT NULL) AS emails_count
            FROM subscribers s
-           WHERE ($1::text IS NULL OR s.email ILIKE '%'||$1||'%' OR s.user_id ILIKE '%'||$1||'%')
+           WHERE ($1::text IS NULL OR s.email ILIKE '%'||$1||'%' OR s.user_id ILIKE '%'||$1||'%'
+                  OR s.name ILIKE '%'||$1||'%' OR s.phone ILIKE '%'||$1||'%')
              AND ($2::text IS NULL
                   OR ($2 = 'subscribed'   AND NOT s.is_unsubscribed)
                   OR ($2 = 'unsubscribed' AND s.is_unsubscribed)
+                  OR ($2 = 'mailable'     AND NOT s.is_unsubscribed
+                                          AND s.email IS NOT NULL AND s.consent_at IS NOT NULL)
+                  OR ($2 = 'opened'       AND s.opened_emails)
+                  OR ($2 = 'clicked'      AND s.clicked_links)
+                  OR ($2 = 'ordered'      AND (s.has_order OR s.last_purchase_at IS NOT NULL))
                   OR ($2 = 'wheel'        AND s.wheel_spun_at IS NOT NULL))
            ORDER BY (s.last_purchase_at IS NOT NULL) DESC, s.last_purchase_at DESC NULLS LAST,
                     s.wheel_spun_at DESC NULLS LAST, s.user_id
@@ -186,9 +194,14 @@ async def leads(q: Optional[str] = None, status: Optional[str] = None,
              "consent_at": _iso(r["consent_at"]),
              "last_purchase_at": _iso(r["last_purchase_at"]),
              "category": r["last_purchase_category_id"],
-             "source": "wheel" if r["wheel_spun_at"] else "",  # источник лида (пока знаем только колесо)
+             "source": "wheel" if r["wheel_spun_at"] else (r["lead_source"] or ""),
              "wheel_spun_at": _iso(r["wheel_spun_at"]),
              "wheel_prize": r["wheel_prize_code"],
+             "name": r["name"], "phone": r["phone"], "city": r["city"],
+             "visits": r["visits"] or 0,
+             "opened_emails": bool(r["opened_emails"]),
+             "clicked_links": bool(r["clicked_links"]),
+             "has_order": bool(r["has_order"]),
              "orders_count": r["orders_count"],
              "total_spent": float(r["total_spent"] or 0),
              "emails_count": r["emails_count"]} for r in rows]
@@ -202,7 +215,10 @@ async def lead(user_id: str) -> dict:
             """SELECT user_id, email, is_unsubscribed, consent_at, last_purchase_at,
                       last_purchase_category_id, rotation_pointer_category_id,
                       last_sent_best_offer_at, last_sent_cart_at, last_sent_postsale_at,
-                      wheel_spun_at, wheel_prize_code
+                      wheel_spun_at, wheel_prize_code,
+                      name, phone, city, region, address, visits, lead_status,
+                      first_seen_at, last_seen_at, opened_emails, clicked_links,
+                      has_order, lead_source
                FROM subscribers WHERE user_id = $1""", user_id)
         if s is None:
             return {"found": False}
@@ -225,9 +241,17 @@ async def lead(user_id: str) -> dict:
             "last_sent_best_offer": _iso(s["last_sent_best_offer_at"]),
             "last_sent_cart": _iso(s["last_sent_cart_at"]),
             "last_sent_postsale": _iso(s["last_sent_postsale_at"]),
-            "source": "wheel" if s["wheel_spun_at"] else "",
+            "source": "wheel" if s["wheel_spun_at"] else (s["lead_source"] or ""),
             "wheel_spun_at": _iso(s["wheel_spun_at"]),
             "wheel_prize": s["wheel_prize_code"],
+            "name": s["name"], "phone": s["phone"], "city": s["city"],
+            "region": s["region"], "address": s["address"],
+            "visits": s["visits"] or 0, "lead_status": s["lead_status"],
+            "first_seen_at": _iso(s["first_seen_at"]),
+            "last_seen_at": _iso(s["last_seen_at"]),
+            "opened_emails": bool(s["opened_emails"]),
+            "clicked_links": bool(s["clicked_links"]),
+            "has_order": bool(s["has_order"]),
         },
         "emails": [{"id": e["id"], "service": e["service"], "status": e["status"],
                     "product_ids": list(e["product_ids"] or []),
@@ -250,9 +274,26 @@ async def audience() -> dict:
                   count(*) FILTER (WHERE email IS NOT NULL) AS with_email,
                   count(*) FILTER (WHERE is_unsubscribed) AS unsubscribed,
                   count(*) FILTER (WHERE consent_at IS NOT NULL) AS consented,
-                  count(*) FILTER (WHERE last_purchase_at IS NOT NULL) AS with_purchase
+                  count(*) FILTER (WHERE last_purchase_at IS NOT NULL OR has_order) AS with_purchase,
+                  count(*) FILTER (WHERE opened_emails) AS opened,
+                  count(*) FILTER (WHERE clicked_links) AS clicked,
+                  count(*) FILTER (WHERE has_order) AS ordered,
+                  count(*) FILTER (WHERE email IS NOT NULL AND NOT is_unsubscribed
+                                     AND consent_at IS NOT NULL) AS mailable,
+                  count(*) FILTER (WHERE opened_emails AND email IS NOT NULL
+                                     AND NOT is_unsubscribed AND consent_at IS NOT NULL) AS mailable_opened,
+                  count(*) FILTER (WHERE clicked_links AND email IS NOT NULL
+                                     AND NOT is_unsubscribed AND consent_at IS NOT NULL) AS mailable_clicked,
+                  count(*) FILTER (WHERE has_order AND email IS NOT NULL
+                                     AND NOT is_unsubscribed AND consent_at IS NOT NULL) AS mailable_ordered
            FROM subscribers""")
-    return dict(r)
+    out = dict(r)
+    base = out["with_email"] or 0
+    out["opened_rate"] = (out["opened"] / base) if base else 0
+    out["clicked_rate"] = (out["clicked"] / base) if base else 0
+    out["ordered_rate"] = (out["ordered"] / base) if base else 0
+    out["unsubscribed_rate"] = (out["unsubscribed"] / base) if base else 0
+    return out
 
 
 @router.get("/trends/weekday")
@@ -1572,6 +1613,54 @@ async def sync_yml_now() -> dict:
         details={"synced": n, "url": catalog_yml.feed_url()},
     )
     return {"ok": True, "synced": n}
+
+
+@router.post("/import-leads/preview")
+async def import_leads_preview(request: Request) -> dict:
+    """Раскладка CSV LeadHit по категориям до записи: файл → срез → число строк."""
+    from app import import_leads
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "reason": "ожидался JSON {files:[{name,text}]}"}
+    items = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        return {"ok": False, "reason": "передайте files: список CSV LeadHit"}
+    preview = import_leads.preview_uploads(items)
+    preview["ok"] = True
+    preview["labels"] = import_leads.KIND_LABELS
+    return preview
+
+
+@router.post("/import-leads")
+async def import_leads_upload(request: Request) -> dict:
+    """Импорт CSV-срезов LeadHit: общая база, отписка, чтения, клики, заказы."""
+    from app import import_leads
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "reason": "ожидался JSON {files:[{name,text}]}"}
+    items = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        return {"ok": False, "reason": "передайте files: список CSV LeadHit"}
+    try:
+        files = import_leads.classify_uploads(items)
+        async with db.pool().acquire() as con:
+            async with con.transaction():
+                summary = await import_leads.import_files(con, files)
+    except ValueError as e:
+        await activity_log.write(
+            level="error", source="import", event="import_failed",
+            message=f"импорт лидов LeadHit: {e}",
+            details={"format": "leadhit-csv", "error": str(e)},
+        )
+        return {"ok": False, "reason": str(e)}
+    await activity_log.write(
+        level="info", source="import", event="import_ok",
+        message=f"импорт лидов LeadHit: {summary}",
+        details={"format": "leadhit-csv", "imported": summary, "kinds": sorted(files)},
+    )
+    return {"ok": True, "imported": summary, "kinds": sorted(files)}
 
 
 @router.post("/import-xml")
