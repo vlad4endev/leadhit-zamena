@@ -2874,7 +2874,7 @@ async function confirmLeadImport(){
   if(r.ok){
     const c=r.imported||{};
     leadImportPreview=null; leadImportFiles=[];
-    toast(`Загружено: ${c.profiles||0} профилей · можно слать ${c.mailable||0} · читают ${c.opened||0} · кликают ${c.clicked||0} · заказы ${c.ordered||0} · отписаны ${c.unsubscribed||0}`);
+    toast(`Загружено: новых ${c.inserted||0}, обновлено ${c.updated||0} · можно слать ${c.mailable||0} · читают ${c.opened||0} · кликают ${c.clicked||0} · заказы ${c.ordered||0} · отписаны ${c.unsubscribed||0}`);
     viewLeads();
   } else toast(`Импорт лидов: ${r.reason||'ошибка'}`);
 }
