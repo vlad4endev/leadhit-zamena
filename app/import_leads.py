@@ -11,6 +11,8 @@ LeadHit отдаёт одну и ту же таблицу («Имя;Фамили
 - совершили заказ → has_order и last_purchase_at (Best Offer: интервал «после покупки»);
 - читают / кликают → opened_emails / clicked_links (сегменты в админке).
 Повторный импорт не снимает отписку, уже стоящую в нашей базе.
+Тот же человек не создаётся второй раз: сначала ищем по email, затем по user_id,
+затем по телефону, если телефон указывает ровно на одного лида.
 """
 from __future__ import annotations
 
@@ -393,31 +395,79 @@ async def ensure_schema(con=None) -> None:
         await executor.execute(sql)
 
 
+_SUBSCRIBER_MATCH = """user_id, email, is_unsubscribed, consent_at, last_purchase_at,
+                          wheel_spun_at"""
+
+# Телефон в выгрузке пишут и как +7, и как 8, и с пробелами. Сравниваем цифры.
+_PHONE_DIGITS_SQL = """CASE
+    WHEN regexp_replace(coalesce(phone, ''), '\\D', '', 'g') ~ '^8[0-9]{10}$'
+      THEN '7' || substr(regexp_replace(phone, '\\D', '', 'g'), 2)
+    ELSE regexp_replace(coalesce(phone, ''), '\\D', '', 'g')
+END"""
+
+
+async def _matches_by_phone(con, digits: str) -> list:
+    if not digits:
+        return []
+    return await con.fetch(
+        f"""SELECT {_SUBSCRIBER_MATCH}
+              FROM subscribers
+             WHERE user_id = $2
+                OR (phone IS NOT NULL AND phone <> '' AND {_PHONE_DIGITS_SQL} = $1)
+             ORDER BY user_id""",
+        digits, "phone:" + digits,
+    )
+
+
+async def find_existing(con, profile: LeadProfile):
+    """Найти уже записанного лида, чтобы новая выгрузка обновила его, а не создала дубль.
+
+    Порядок: email без учёта регистра, затем user_id, затем телефон.
+    Телефон склеивает только однозначный случай:
+    - у лида ещё нет email, а в новой строке email появился;
+    - строка без email, и этот телефон есть ровно у одного лида.
+    Один телефон у нескольких разных email — разные люди, их не склеиваем.
+    """
+    existing = None
+    if profile.email:
+        existing = await con.fetchrow(
+            f"""SELECT {_SUBSCRIBER_MATCH}
+                  FROM subscribers WHERE lower(email) = $1
+                  ORDER BY (user_id = $2) DESC, user_id
+                  LIMIT 1""",
+            profile.email, profile.user_id,
+        )
+    if existing is None:
+        existing = await con.fetchrow(
+            f"""SELECT {_SUBSCRIBER_MATCH}
+                  FROM subscribers WHERE user_id = $1""",
+            profile.user_id,
+        )
+    if existing is not None:
+        return existing
+
+    _, digits = normalize_phone(profile.phone)
+    rows = await _matches_by_phone(con, digits)
+    if profile.email:
+        bare = [r for r in rows if not r["email"]]
+        return bare[0] if len(bare) == 1 else None
+    if len(rows) == 1:
+        return rows[0]
+    bare = [r for r in rows if not r["email"]]
+    if len(bare) == 1:
+        return bare[0]
+    return None
+
+
 async def apply_profiles(con, profiles: Iterable[LeadProfile]) -> dict:
-    """Записать профили. Совпадение ищем по email, затем по user_id.
+    """Записать профили. Совпадение: email, user_id, затем однозначный телефон.
 
     Отписку в нашей базе не снимаем. consent_at не затираем более поздней датой.
     last_purchase_at двигаем только вперёд и только если в выгрузке был заказ.
     """
     inserted = updated = 0
     for p in profiles:
-        existing = None
-        if p.email:
-            existing = await con.fetchrow(
-                """SELECT user_id, is_unsubscribed, consent_at, last_purchase_at,
-                          wheel_spun_at
-                     FROM subscribers WHERE lower(email) = $1
-                     ORDER BY (user_id = $2) DESC, user_id
-                     LIMIT 1""",
-                p.email, p.user_id,
-            )
-        if existing is None:
-            existing = await con.fetchrow(
-                """SELECT user_id, is_unsubscribed, consent_at, last_purchase_at,
-                          wheel_spun_at
-                     FROM subscribers WHERE user_id = $1""",
-                p.user_id,
-            )
+        existing = await find_existing(con, p)
         uid = existing["user_id"] if existing else p.user_id
         keep_unsub = bool(existing and existing["is_unsubscribed"]) or p.is_unsubscribed
         consent = p.consent_at
@@ -638,7 +688,81 @@ def _demo() -> None:
     assert phone_only[0].has_order is True
     s = summarize(profiles)
     assert s["mailable"] == 1 and s["unsubscribed"] == 2 and s["clicked"] == 1
+    # 8XXXXXXXXXX и +7 — один телефон: иначе повторная выгрузка плодит дубль.
+    assert normalize_phone("8 (900) 333-44-55")[1] == normalize_phone("+7 900 333-44-55")[1]
     print("import_leads._demo OK")
+
+
+async def _demo_db() -> None:
+    """Проверка на живой БД: повтор и смена телефона/email обновляют лида, а не плодят строку.
+
+    Пишет во временной транзакции и откатывает её, рабочая база не меняется.
+    """
+    from app import db
+
+    header = "Имя;Фамилия;Почта;Телефон;Страна;Регион;Город;Адрес;Визитов;Статус;Дата появления\n"
+    phone_only = header + "Ната;;;8 (900) 333-44-55;;;;Волгоград;;1;Новый;01.05.2022 10:00\n"
+    with_email = header + "Ната;Лидова;nata-dedup@mail.ru;+7 900 333-44-55;;;;Волгоград;;3;Контакт;02.06.2023 11:00\n"
+    phone_again = header + ";;;+7 (900) 333-44-55;;;;;4;Новый;03.07.2024 12:00\n"
+    shared = header + (
+        "Аня;;anya-dedup@mail.ru;79005556677;;;;Волгоград;;1;Новый;01.05.2022 10:00\n"
+        "Оля;;olya-dedup@mail.ru;79005556677;;;;Волгоград;;1;Новый;01.05.2022 10:00\n"
+    )
+    shared_phone = header + ";;;79005556677;;;;;1;Новый;01.05.2022 10:00\n"
+    case_csv = header + "Новое;;NATA-DEDUP@MAIL.RU;+7 900 333-44-55;;;Волгоград;;9;Постоянный;04.08.2024 09:00\n"
+
+    await db.connect()
+    try:
+        async with db.pool().acquire() as con:
+            tx = con.transaction()
+            await tx.start()
+            try:
+                before = await con.fetchval("SELECT count(*) FROM subscribers")
+                created = await import_files(con, {KIND_GENERAL: phone_only})
+                assert created["inserted"] == 1
+                again = await import_files(con, {KIND_GENERAL: phone_only})
+                assert again["inserted"] == 0 and again["updated"] == 1
+
+                promoted = await import_files(
+                    con, {KIND_GENERAL: with_email, KIND_SUBSCRIBED: with_email}
+                )
+                assert promoted["inserted"] == 0 and promoted["updated"] == 1
+                row = await con.fetchrow(
+                    "SELECT user_id, email FROM subscribers WHERE user_id = 'phone:79003334455'"
+                )
+                assert row["email"] == "nata-dedup@mail.ru"
+                assert await con.fetchval(
+                    "SELECT count(*) FROM subscribers WHERE lower(email) = 'nata-dedup@mail.ru'"
+                ) == 1
+
+                ordered = await import_files(con, {KIND_ORDERED: phone_again})
+                assert ordered["inserted"] == 0 and ordered["updated"] == 1
+                assert await con.fetchval(
+                    "SELECT has_order FROM subscribers WHERE lower(email) = 'nata-dedup@mail.ru'"
+                )
+
+                cased = await import_files(con, {KIND_GENERAL: case_csv})
+                assert cased["inserted"] == 0 and cased["updated"] == 1
+                assert await con.fetchval(
+                    "SELECT visits FROM subscribers WHERE lower(email) = 'nata-dedup@mail.ru'"
+                ) == 9
+
+                await import_files(con, {KIND_GENERAL: shared})
+                ambiguous = await import_files(con, {KIND_ORDERED: shared_phone})
+                # Телефон общий у двух email — строка без почты остаётся отдельным лидом.
+                assert ambiguous["inserted"] == 1
+                assert await con.fetchval("SELECT count(*) FROM subscribers") == before + 4
+            finally:
+                await tx.rollback()
+        left = await db.pool().fetchval(
+            """SELECT count(*) FROM subscribers
+                WHERE lower(email) IN ('nata-dedup@mail.ru', 'anya-dedup@mail.ru', 'olya-dedup@mail.ru')
+                   OR user_id IN ('phone:79003334455', 'phone:79005556677')"""
+        )
+        assert left == 0
+    finally:
+        await db.disconnect()
+    print("import_leads._demo_db OK")
 
 
 async def _cli(argv: list[str]) -> None:
@@ -669,7 +793,10 @@ async def _cli(argv: list[str]) -> None:
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 1 and sys.argv[1] == "--db-check":
+        import asyncio
+        asyncio.run(_demo_db())
+    elif len(sys.argv) > 1:
         import asyncio
         asyncio.run(_cli(sys.argv))
     else:
