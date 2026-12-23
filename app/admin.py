@@ -279,9 +279,21 @@ async def audience() -> dict:
                   count(*) FILTER (WHERE clicked_links) AS clicked,
                   count(*) FILTER (WHERE has_order) AS ordered,
                   count(*) FILTER (WHERE email IS NOT NULL AND NOT is_unsubscribed
-                                     AND consent_at IS NOT NULL) AS mailable
+                                     AND consent_at IS NOT NULL) AS mailable,
+                  count(*) FILTER (WHERE opened_emails AND email IS NOT NULL
+                                     AND NOT is_unsubscribed AND consent_at IS NOT NULL) AS mailable_opened,
+                  count(*) FILTER (WHERE clicked_links AND email IS NOT NULL
+                                     AND NOT is_unsubscribed AND consent_at IS NOT NULL) AS mailable_clicked,
+                  count(*) FILTER (WHERE has_order AND email IS NOT NULL
+                                     AND NOT is_unsubscribed AND consent_at IS NOT NULL) AS mailable_ordered
            FROM subscribers""")
-    return dict(r)
+    out = dict(r)
+    base = out["with_email"] or 0
+    out["opened_rate"] = (out["opened"] / base) if base else 0
+    out["clicked_rate"] = (out["clicked"] / base) if base else 0
+    out["ordered_rate"] = (out["ordered"] / base) if base else 0
+    out["unsubscribed_rate"] = (out["unsubscribed"] / base) if base else 0
+    return out
 
 
 @router.get("/trends/weekday")
@@ -1601,6 +1613,23 @@ async def sync_yml_now() -> dict:
         details={"synced": n, "url": catalog_yml.feed_url()},
     )
     return {"ok": True, "synced": n}
+
+
+@router.post("/import-leads/preview")
+async def import_leads_preview(request: Request) -> dict:
+    """Раскладка CSV LeadHit по категориям до записи: файл → срез → число строк."""
+    from app import import_leads
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "reason": "ожидался JSON {files:[{name,text}]}"}
+    items = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        return {"ok": False, "reason": "передайте files: список CSV LeadHit"}
+    preview = import_leads.preview_uploads(items)
+    preview["ok"] = True
+    preview["labels"] = import_leads.KIND_LABELS
+    return preview
 
 
 @router.post("/import-leads")

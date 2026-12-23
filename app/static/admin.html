@@ -759,7 +759,7 @@ async function viewOverview(){
   const on=config.filter(s=>s.enabled).length;
   const totSent=Object.values(kpi).reduce((a,d)=>a+(+d.metrics.sent||0),0);
   const revenue=Object.values(kpi).reduce((a,d)=>a+(+d.metrics.revenue||0),0);
-  const [logs,q]=await Promise.all([j('/admin/logs?limit=8'),j('/admin/queue')]);
+  const [logs,q,aud]=await Promise.all([j('/admin/logs?limit=8'),j('/admin/queue'),j('/admin/audience')]);
   const qrows=q.by_service.map(r=>`<tr><td>${esc(SVC[r.service]?.ru||r.service)}</td>
     <td class="mono">${num(r.scheduled)}</td><td class="mono">${num(r.queued)}</td>
     <td class="mono">${num(r.sent)}</td><td class="mono">${num(r.cancelled)}</td></tr>`).join('');
@@ -770,6 +770,8 @@ async function viewOverview(){
       <div class="tile"><div class="l">Привязанный доход</div><div class="n">${rub(revenue)}</div><div class="s">атрибуция кликов</div></div>
       <div class="tile"><div class="l">В очереди</div><div class="n">${num(q.pending_total)}</div><div class="s">ждут отправки</div></div>
     </div></section>
+    <section><div class="eyebrow"><h2>База лидов LeadHit</h2><span class="rule"></span></div>${leadStatTiles(aud)}
+      <p class="legend">История выгрузки LeadHit. Отписанные исключены из рассылок. Клик по плитке открывает сегмент.</p></section>
     <section><div class="eyebrow"><h2>Актуальность фидов</h2><span class="rule"></span></div>${feedTiles(feeds)}</section>
     <section><div class="eyebrow"><h2>Очередь отправки</h2><span class="rule"></span></div>
       <div class="tablewrap"><table><thead><tr><th>Сервис</th><th>Ждёт</th><th>В очереди</th><th>Отправлено</th><th>Отменено</th></tr></thead>
@@ -962,12 +964,16 @@ async function renderTrend(){
 async function viewAnalytics(){
   setTitle('Аналитика','показатели и тренды');
   await loadCore();
+  const aud=await j('/admin/audience');
   const svcs=Object.entries(cache.kpi);
   const kpiBlock=svcs.length?`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${svcs.map(([s,d])=>kpiCard(s,d)).join('')}</div>
     <p class="legend">Заполнение датчика — доля от бенчмарка, метка — уровень LeadHit. Цвет = просадка: <b class="green">норма</b> · <b class="yellow">&gt;20%</b> · <b class="red">&gt;30%</b>.</p>`
     :'<div class="card empty">Пока нет данных для сравнения.</div>';
   const opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
   $('view').innerHTML=`
+    <section><div class="eyebrow"><h2>База лидов LeadHit</h2><span class="rule"></span></div>${leadStatTiles(aud)}
+      ${leadStatTable(aud)}
+      <p class="legend">Доли считаются от лидов с email в выгрузке LeadHit. Это не open rate новых писем GrosterHit — живые открытия и клики ниже, в журнале отправок.</p></section>
     <section><div class="eyebrow"><h2>Показатели vs бенчмарк LeadHit</h2><span class="rule"></span></div>${kpiBlock}</section>
     <section><div class="eyebrow"><h2>Тренды отправок</h2><span class="rule"></span></div>
       <div class="filters">
@@ -2755,14 +2761,65 @@ async function testMail(){
 
 /* Лиды */
 let leadFilter={q:'',status:'',page:0};
+let leadImportPreview=null;
+let leadImportFiles=[];
 const LEAD_LIM=50;
+const LEAD_KINDS=[
+  ['general','Общая база'],['subscribed','Не отписаны'],['unsubscribed','Отписаны'],
+  ['opened','Читают письма'],['clicked','Переходят по ссылкам'],['ordered','Совершили заказ'],
+];
 function leadsPage(p){ leadFilter.page=Math.max(0,p); viewLeads(); }
+function setLeadStatus(status){ leadFilter.status=status; leadFilter.page=0; location.hash='#/leads'; viewLeads(); }
+function leadStatTiles(a){
+  const tile=(status,l,n,s)=>`<div class="tile" style="cursor:pointer" onclick="setLeadStatus('${status}')" title="Открыть сегмент">
+    <div class="l">${l}</div><div class="n">${num(n)}</div><div class="s">${s}</div></div>`;
+  return `<div class="grid tiles">
+    ${tile('', 'Всего', a.total, 'лидов в базе')}
+    ${tile('mailable', 'Можно слать', a.mailable, 'email, согласие, не отписан')}
+    ${tile('unsubscribed', 'Отписаны', a.unsubscribed, 'исключены из рассылок')}
+    ${tile('opened', 'Читают письма', a.opened, 'открывали рассылку')}
+    ${tile('clicked', 'Переходят по ссылкам', a.clicked, 'кликали в письме')}
+    ${tile('ordered', 'Совершили заказ', a.ordered||a.with_purchase, 'есть история заказов')}
+  </div>`;
+}
+function leadStatTable(a){
+  const row=(l,n,rate)=>`<tr><td>${l}</td><td class="mono">${num(n)}</td><td class="mono">${pct(rate)}</td></tr>`;
+  return `<div class="tablewrap" style="margin-top:12px"><table><thead><tr>
+    <th>Категория LeadHit</th><th>Лидов</th><th>Доля от базы с email</th></tr></thead><tbody>
+    ${row('С email', a.with_email, a.with_email?1:0)}
+    ${row('Можно слать', a.mailable, a.with_email?a.mailable/a.with_email:0)}
+    ${row('Отписаны', a.unsubscribed, a.unsubscribed_rate)}
+    ${row('Читают письма', a.opened, a.opened_rate)}
+    ${row('Переходят по ссылкам', a.clicked, a.clicked_rate)}
+    ${row('Совершили заказ', a.ordered, a.ordered_rate)}
+  </tbody></table></div>`;
+}
+function leadImportBox(){
+  if(!leadImportPreview) return '';
+  const p=leadImportPreview;
+  const opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
+  const rows=(p.files||[]).map((f,i)=>`<tr>
+    <td>${esc(f.name)}</td>
+    <td class="mono">${num(f.rows)} / ${num(f.emails)}</td>
+    <td><select class="inp" onchange="leadImportPreview.files[${i}].kind=this.value;leadImportPreview.ready=true">
+      ${opt('', 'не распознан', f.kind||'')}${LEAD_KINDS.map(([v,l])=>opt(v,l,f.kind||'')).join('')}
+    </select>${f.error?`<div class="svc-sub" style="color:var(--alert)">${esc(f.error)}</div>`:''}</td>
+  </tr>`).join('');
+  const miss=(p.missing_labels||[]).length?`<p class="legend">Не хватает срезов: ${esc(p.missing_labels.join(', '))}. Можно загрузить то, что есть.</p>`:'';
+  return `<section><div class="eyebrow"><h2>Куда попадут файлы</h2><span class="rule"></span></div>
+    <p class="legend">Категория берётся из имени файла. Если срез определён неверно — поправьте его в списке и нажмите «Загрузить».</p>
+    <div class="tablewrap"><table><thead><tr><th>Файл</th><th>Строк / email</th><th>Категория</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${miss}
+    <div class="filters" style="margin-top:10px">
+      <button class="btn primary" onclick="confirmLeadImport()">Загрузить в базу</button>
+      <button class="btn" onclick="leadImportPreview=null;leadImportFiles=[];viewLeads()">Отмена</button>
+    </div></section>`;
+}
 async function viewLeads(){
   setTitle('Все лиды','база подписчиков');
   const qs=new URLSearchParams(); if(leadFilter.q)qs.set('q',leadFilter.q); if(leadFilter.status)qs.set('status',leadFilter.status);
   qs.set('limit',LEAD_LIM); qs.set('offset',leadFilter.page*LEAD_LIM);
   const [a,list]=await Promise.all([j('/admin/audience'),j('/admin/leads?'+qs)]);
-  const tile=(l,n,s)=>`<div class="tile"><div class="l">${l}</div><div class="n">${num(n)}</div><div class="s">${s}</div></div>`;
   const opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
   const flags=l=>[
     l.opened_emails?'<span class="pill opened">читает</span>':'',
@@ -2778,14 +2835,8 @@ async function viewLeads(){
     <td class="mono">${esc(l.category||'—')}</td>
     <td class="mono">${l.last_purchase_at?esc(new Date(l.last_purchase_at).toLocaleDateString('ru-RU')):'—'}</td>
     <td class="mono">${l.consent_at?esc(new Date(l.consent_at).toLocaleDateString('ru-RU')):'—'}</td></tr>`).join('');
-  $('view').innerHTML=`<section><div class="grid tiles">
-    ${tile('Всего',a.total,'лидов в базе')}
-    ${tile('Можно слать',a.mailable,'email, согласие, не отписан')}
-    ${tile('Отписаны',a.unsubscribed,'исключены из рассылок')}
-    ${tile('Читают письма',a.opened,'открывали рассылку')}
-    ${tile('Переходят по ссылкам',a.clicked,'кликали в письме')}
-    ${tile('Совершили заказ',a.with_purchase,'есть история заказов')}
-  </div></section>
+  $('view').innerHTML=`<section>${leadStatTiles(a)}</section>
+  ${leadImportBox()}
   <section><div class="eyebrow"><h2>Список лидов</h2><span class="rule"></span></div>
     <div class="filters">
       <input class="inp wide" type="search" placeholder="поиск по email, имени, телефону или id" value="${esc(leadFilter.q)}"
@@ -2795,7 +2846,7 @@ async function viewLeads(){
       <input type="file" id="leadCsv" accept=".csv,text/csv" multiple style="display:none" onchange="importLeadCsv(this)">
       <button class="btn primary" onclick="document.getElementById('leadCsv').click()">Импорт CSV LeadHit</button>
     </div>
-    <p class="legend" style="margin:0 2px 10px">Загрузите срезы LeadHit: общая база, не отписаны, отписаны, читают письма, переходят по ссылкам, совершили заказ. Отписанным письма не уходят; покупателям Best Offer считает интервал «после покупки».</p>
+    <p class="legend" style="margin:0 2px 10px">Загрузите срезы LeadHit одним пакетом. Система сама разложит файлы: общая база, не отписаны, отписаны, читают письма, переходят по ссылкам, совершили заказ. Контракт — <code>db/import_leads_contract.md</code>.</p>
     ${list.length?`<div class="tablewrap"><table><thead><tr>
       <th>Лид</th><th>Статус</th><th>Сегменты</th><th>Источник</th><th>Категория покупки</th><th>Последняя покупка</th><th>Согласие</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`+pager(leadFilter.page,list.length>=LEAD_LIM,'leadsPage'):'<div class="tablewrap"><div class="empty">'+(leadFilter.q||leadFilter.status||leadFilter.page?'Лиды не найдены.':'База лидов пуста.')+'</div></div>'+(leadFilter.page?pager(leadFilter.page,false,'leadsPage'):'')}
@@ -2804,12 +2855,26 @@ async function viewLeads(){
 async function importLeadCsv(input){
   const picked=[...(input.files||[])]; input.value='';
   if(!picked.length)return;
-  toast('Импорт лидов…');
-  const files=await Promise.all(picked.map(async f=>({name:f.name,text:await f.text()})));
+  toast('Разбор файлов…');
+  leadImportFiles=await Promise.all(picked.map(async f=>({name:f.name,text:await f.text()})));
+  const r=await j('/admin/import-leads/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files:leadImportFiles})});
+  if(!r.ok && r.reason){ toast(`Импорт лидов: ${r.reason}`); return; }
+  leadImportPreview=r;
+  viewLeads();
+  toast(r.ready?'Категории распознаны — подтвердите загрузку':'Проверьте категории файлов');
+}
+async function confirmLeadImport(){
+  if(!leadImportFiles.length||!leadImportPreview)return;
+  const files=leadImportFiles.map((f,i)=>({name:f.name,text:f.text,kind:(leadImportPreview.files[i]||{}).kind||''}));
+  if(files.some(f=>!f.kind)){ toast('У каждого файла должна быть категория'); return; }
+  const kinds=files.map(f=>f.kind);
+  if(new Set(kinds).size!==kinds.length){ toast('Два файла стоят в одной категории'); return; }
+  toast('Загрузка лидов…');
   const r=await j('/admin/import-leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({files})});
   if(r.ok){
     const c=r.imported||{};
-    toast(`Лиды: ${c.profiles||0} профилей, можно слать ${c.mailable||0}, отписаны ${c.unsubscribed||0}`);
+    leadImportPreview=null; leadImportFiles=[];
+    toast(`Загружено: ${c.profiles||0} профилей · можно слать ${c.mailable||0} · читают ${c.opened||0} · кликают ${c.clicked||0} · заказы ${c.ordered||0} · отписаны ${c.unsubscribed||0}`);
     viewLeads();
   } else toast(`Импорт лидов: ${r.reason||'ошибка'}`);
 }

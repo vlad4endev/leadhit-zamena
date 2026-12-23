@@ -41,6 +41,14 @@ KINDS = (
     KIND_GENERAL, KIND_SUBSCRIBED, KIND_UNSUBSCRIBED,
     KIND_OPENED, KIND_CLICKED, KIND_ORDERED,
 )
+KIND_LABELS = {
+    KIND_GENERAL: "Общая база",
+    KIND_SUBSCRIBED: "Не отписаны",
+    KIND_UNSUBSCRIBED: "Отписаны",
+    KIND_OPENED: "Читают письма",
+    KIND_CLICKED: "Переходят по ссылкам",
+    KIND_ORDERED: "Совершили заказ",
+}
 
 _STATUS_RANK = {"постоянный": 3, "контакт": 2, "новый": 1}
 
@@ -493,13 +501,48 @@ def summarize(profiles: list[LeadProfile]) -> dict:
         "phone_only": sum(1 for p in profiles if not p.email and p.phone),
         "unsubscribed": sum(1 for p in emails if p.is_unsubscribed),
         "mailable": sum(1 for p in profiles if mailing_eligible(p)),
-        "opened": sum(1 for p in emails if p.opened_emails),
-        "clicked": sum(1 for p in emails if p.clicked_links),
-        "ordered": sum(1 for p in emails if p.has_order),
+        "opened": sum(1 for p in profiles if p.opened_emails),
+        "clicked": sum(1 for p in profiles if p.clicked_links),
+        "ordered": sum(1 for p in profiles if p.has_order),
         "junk": sum(1 for p in emails if p.junk),
         "mailable_opened": sum(1 for p in profiles if mailing_eligible(p) and p.opened_emails),
         "mailable_clicked": sum(1 for p in profiles if mailing_eligible(p) and p.clicked_links),
         "mailable_ordered": sum(1 for p in profiles if mailing_eligible(p) and p.has_order),
+    }
+
+
+def preview_uploads(items: list[dict]) -> dict:
+    """Раскладка файлов по срезам LeadHit до записи в базу."""
+    mapped = []
+    unknown = []
+    seen: dict[str, str] = {}
+    for item in items:
+        name = str(item.get("name") or "")
+        text = item.get("text")
+        kind = item.get("kind") or detect_kind(name)
+        row = {"name": name, "kind": kind, "label": KIND_LABELS.get(kind or "", "не распознан"),
+               "rows": 0, "emails": 0}
+        if text is not None:
+            try:
+                parsed = parse_csv(text)
+                row["rows"] = len(parsed)
+                row["emails"] = len({r.email for r in parsed if r.email})
+            except ValueError as e:
+                row["error"] = str(e)
+        if kind not in KINDS:
+            unknown.append(name or "?")
+        elif kind in seen:
+            row["error"] = f"срез «{KIND_LABELS[kind]}» уже занят файлом {seen[kind]}"
+        else:
+            seen[kind] = name
+        mapped.append(row)
+    missing = [k for k in KINDS if k not in seen]
+    return {
+        "files": mapped,
+        "unknown": unknown,
+        "missing": missing,
+        "missing_labels": [KIND_LABELS[k] for k in missing],
+        "ready": not unknown and not any(f.get("error") for f in mapped) and bool(seen),
     }
 
 
@@ -561,6 +604,16 @@ def _demo() -> None:
     assert detect_kind("Переходят по ссылкам -Таблица 1.csv") == KIND_CLICKED
     assert detect_kind("Читают письма-Таблица 1.csv") == KIND_OPENED
     assert detect_kind("Совершили заказ-Таблица 1.csv") == KIND_ORDERED
+    preview = preview_uploads([
+        {"name": "Общая база-groster.me leads.csv", "text": general},
+        {"name": "НЕ отписаны-Таблица 1.csv", "text": subscribed},
+        {"name": "Отписаны-Таблица 1.csv", "text": unsubscribed},
+        {"name": "Читают письма-Таблица 1.csv", "text": opened},
+        {"name": "Переходят по ссылкам -Таблица 1.csv", "text": clicked},
+        {"name": "Совершили заказ-Таблица 1.csv", "text": ordered},
+    ])
+    assert preview["ready"] and not preview["missing"]
+    assert {f["kind"] for f in preview["files"]} == set(KINDS)
 
     profiles = merge_segments({
         KIND_GENERAL: general,
