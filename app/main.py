@@ -7,12 +7,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import app_settings, auth, db
+from app import app_settings, auth, db, users
 from app.admin import router as admin_router
 from app.analytics import router as analytics_router
 from app.cart import router as cart_router
 from app.feeds import router as feeds_router
 from app.images import router as images_router
+from app.users import router as users_router
 
 
 @asynccontextmanager
@@ -25,6 +26,12 @@ async def lifespan(_: FastAPI):
             await app_settings.load_site(con)
     except Exception as e:  # noqa: BLE001 — БД/таблица недоступна: логируем и живём на .env
         print(f"[startup] настройки адресов не прочитаны ({type(e).__name__}): работаем на .env")
+    try:
+        await users.ensure_schema()
+        if settings.admin_password and await users.user_count() == 0:
+            await users.bootstrap_admin(settings.admin_username, settings.admin_password)
+    except Exception as e:  # noqa: BLE001 — без таблицы вход остаётся на паре из .env
+        print(f"[startup] учётки админки не подготовлены ({type(e).__name__}: {e})")
     # Почта: типичная поломка — URL http://mailer:8080 при host-network mailer.
     try:
         from urllib.parse import urlparse
@@ -118,11 +125,25 @@ app.add_middleware(
 )
 
 # Гейт админки: /admin* доступен только с валидной сессией (см. app/auth.py).
-# Пустой ADMIN_PASSWORD → вход отключён, пропускаем всё (дев / за NPM Basic Auth).
+# Пустой ADMIN_PASSWORD и нет учёток → вход отключён (дев / за NPM Basic Auth).
+# После входа проверяем доступ к разделу по роли пользователя.
 @app.middleware("http")
 async def admin_gate(request, call_next):
-    if request.url.path.startswith("/admin") and not auth.valid_session(request):
-        return auth.unauthorized(request)
+    path = request.url.path
+    if not path.startswith("/admin"):
+        return await call_next(request)
+    needed = await users.auth_required()
+    if needed:
+        user = await users.current_user(request)
+        if user is None:
+            return auth.unauthorized(request)
+    else:
+        user = users.virtual_admin()
+    request.state.admin_user = user
+    if not users.has_access(user, users.required_perm(path)):
+        if "text/html" in request.headers.get("accept", "") and path in ("/admin", "/admin/"):
+            return await call_next(request)
+        return auth.forbidden()
     return await call_next(request)
 
 
@@ -131,6 +152,7 @@ app.include_router(feeds_router)
 app.include_router(cart_router)
 app.include_router(analytics_router)
 app.include_router(images_router)
+app.include_router(users_router)
 app.include_router(admin_router)
 
 
