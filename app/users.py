@@ -27,7 +27,7 @@ MIN_PASSWORD = 8
 # Разделы админки = пункты меню. overview всегда полезен как точка входа.
 PERMISSIONS: list[dict[str, str]] = [
     {"id": "overview", "group": "Обзор", "label": "Рабочий стол",
-     "hint": "Статус работы, три рассылки и последние письма"},
+     "hint": "Статус работы, база лидов, три рассылки и последние письма"},
     {"id": "leads", "group": "Лиды", "label": "Лиды",
      "hint": "База подписчиков и карточка лида"},
     {"id": "services", "group": "Инструменты", "label": "Авторассылки",
@@ -101,7 +101,8 @@ _PATH_RULES: list[tuple[str, Any]] = [
     ("/admin/integration", ("integration", "overview")),
     ("/admin/leads", "leads"),
     ("/admin/lead/", "leads"),
-    ("/admin/audience", "leads"),
+    ("/admin/audience", ("leads", "overview", "analytics")),
+    ("/admin/import-leads", "leads"),
     ("/admin/scenario-meta", "services"),
     ("/admin/scenario/", "services"),
     ("/admin/services-summary", "services"),

@@ -32,6 +32,12 @@ async def lifespan(_: FastAPI):
             await users.bootstrap_admin(settings.admin_username, settings.admin_password)
     except Exception as e:  # noqa: BLE001 — без таблицы вход остаётся на паре из .env
         print(f"[startup] учётки админки не подготовлены ({type(e).__name__}: {e})")
+    try:
+        from app.import_leads import ensure_schema as ensure_lead_schema
+        async with db.pool().acquire() as con:
+            await ensure_lead_schema(con)
+    except Exception as e:  # noqa: BLE001 — список лидов подождёт миграцию 010
+        print(f"[startup] колонки лидов LeadHit не подготовлены ({type(e).__name__}: {e})")
     # Почта: типичная поломка — URL http://mailer:8080 при host-network mailer.
     try:
         from urllib.parse import urlparse
