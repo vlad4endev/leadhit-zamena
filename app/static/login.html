@@ -25,7 +25,7 @@
 html,body{margin:0;height:100%}
 body{background:var(--canvas);
   color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.5;
-  -webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px}
+  -webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px;min-height:100%}
 .card{background:var(--surface);border:1px solid var(--glass-border);border-radius:var(--r);
   box-shadow:var(--shadow);width:100%;max-width:370px;padding:34px 30px;
   backdrop-filter:blur(var(--blur)) saturate(1.4);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.4)}
@@ -51,6 +51,11 @@ button:disabled{opacity:.6;cursor:default}
 .err{margin-top:16px;padding:9px 12px;border-radius:9px;font-size:13px;display:none;
   background:color-mix(in srgb,var(--alert) 14%,transparent);color:var(--alert)}
 .err.on{display:block}
+@media (max-width:420px){
+  body{padding:16px}
+  .card{padding:26px 18px}
+  .brand-mark{width:min(206px,100%)}
+}
 </style>
 </head>
 <body>

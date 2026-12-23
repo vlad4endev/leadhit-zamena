@@ -97,15 +97,15 @@ nav{flex:1;overflow-y:auto;padding:6px 12px}
 /* Topbar + main */
 main{min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden}
 .topbar{display:flex;align-items:center;gap:14px;padding:16px 28px;border-bottom:1px solid var(--border);
-  background:var(--surface);backdrop-filter:blur(var(--blur)) saturate(1.4);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.4);z-index:5}
+  background:var(--surface);backdrop-filter:blur(var(--blur)) saturate(1.4);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.4);z-index:5;min-width:0}
 .burger{display:flex;align-items:center;justify-content:center;width:34px;height:34px;flex:0 0 auto;
   border:1px solid var(--border);background:var(--surface-solid);color:var(--muted);border-radius:var(--r-sm);cursor:pointer;padding:0;
   transition:color .14s,border-color .14s}
 .burger:hover{color:var(--accent);border-color:var(--accent)} .burger svg{width:18px;height:18px}
 .burger:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.crumb{margin-right:auto}
-.crumb h1{font-size:17px;font-weight:650;margin:0;letter-spacing:-.01em}
-.crumb small{color:var(--muted);font-size:12px}
+.crumb{margin-right:auto;min-width:0;flex:1 1 8rem}
+.crumb h1{font-size:17px;font-weight:650;margin:0;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .updated{color:var(--muted);font-size:12px;white-space:nowrap}
 /* Индикатор связи с сайтом: цвет = состояние, текст = что именно измерено. */
 .conn{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:12.5px;font-weight:550;
@@ -128,7 +128,7 @@ main{min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden
   transition:color .14s,border-color .14s}
 .themebtn:hover{color:var(--accent);border-color:var(--accent)}
 .themebtn svg{width:15px;height:15px}
-.view{padding:var(--sect);overflow-y:auto;flex:1;width:100%;min-width:0}
+.view{padding:var(--sect);overflow-y:auto;overflow-x:hidden;flex:1;width:100%;min-width:0}
 .loadbar{height:2px;background:transparent;overflow:hidden;flex:0 0 auto}
 .loadbar.on{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .loadbar.on::after{content:"";display:block;height:100%;width:40%;background:var(--accent);
@@ -136,7 +136,9 @@ main{min-width:0;display:flex;flex-direction:column;height:100vh;overflow:hidden
 @keyframes loadslide{0%{margin-left:-40%}100%{margin-left:100%}}
 
 /* Shared components */
-.grid{display:grid;gap:var(--gap)}
+.grid{display:grid;gap:var(--gap);min-width:0}
+.grid>*{min-width:0;max-width:100%}
+.card{max-width:100%}
 /* Заголовок секции: слева подпись, справа необязательная ссылка на полный раздел */
 .eyebrow{display:flex;align-items:baseline;gap:12px;margin:0 2px 12px}
 .eyebrow h2{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
@@ -181,8 +183,8 @@ section+section{margin-top:var(--sect)}
 .fill.green{background:var(--ok)} .fill.yellow{background:var(--orange)} .fill.red{background:var(--alert)}
 .tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--text);opacity:.32;left:100%}
 
-.tiles{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
-.recgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.tiles{grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+.recgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:12px}
 .recitem{border:1px solid var(--border);border-radius:var(--r-sm);padding:10px;background:var(--surface-solid);position:relative}
 .recitem.dim{opacity:.5}
 .recpos{position:absolute;top:8px;left:8px;width:22px;height:22px;border-radius:var(--r-xs);background:var(--accent);
@@ -205,12 +207,13 @@ section+section{margin-top:var(--sect)}
 .lr-art{color:var(--muted);font-size:12px;width:80px}
 .lr-price{font-weight:600;width:100px;text-align:right}
 .srcbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;margin-bottom:var(--gap)}
+.btnrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
 .statbar{display:flex;gap:32px;flex-wrap:wrap;padding:16px 18px;margin-bottom:var(--sect)}
 .stat{display:flex;flex-direction:column;gap:2px}
 .stat b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:22px;font-weight:700;letter-spacing:-.025em}
 .stat span{color:var(--muted);font-size:12.5px}
 .toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px}
-.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface-solid)}
+.seg{display:inline-flex;max-width:100%;border:1px solid var(--border);border-radius:var(--r-sm);overflow-x:auto;background:var(--surface-solid)}
 .seg button{font:inherit;font-weight:600;font-size:13px;padding:7px 15px;border:none;border-left:1px solid var(--border);
   background:none;color:var(--muted);cursor:pointer}
 .seg button:first-child{border-left:none}
@@ -224,7 +227,7 @@ section+section{margin-top:var(--sect)}
   letter-spacing:-.03em;margin:6px 0 2px;color:var(--text)}
 .tile .s{color:var(--muted);font-size:12.5px} .tile .s.stale{color:var(--warn)}
 
-.tablewrap{background:var(--surface-solid);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:auto}
+.tablewrap{background:var(--surface-solid);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:auto;max-width:100%;min-width:0;-webkit-overflow-scrolling:touch}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--border);white-space:nowrap}
 th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;font-weight:600;position:sticky;top:0;background:var(--surface-solid)}
@@ -260,12 +263,22 @@ td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .legend{color:var(--muted);font-size:12px;margin:12px 2px 0}
 .legend b.green{color:var(--ok)}.legend b.yellow{color:var(--warn)}.legend b.red{color:var(--alert)}
 .inp{font:inherit;font-family:var(--mono);width:78px;padding:6px 9px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--bg);color:var(--text)}
-.inp.wide{width:260px;font-family:var(--sans)}
+.inp.wide{width:260px;max-width:100%;font-family:var(--sans)}
 .inp:focus{outline:2px solid var(--accent);outline-offset:1px}
-@media (max-width:520px){.inp.wide{width:150px}}
-.field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--border)}
-.field:last-child{border-bottom:none} .field .k{color:var(--muted);font-size:13px}
-.tabbar{display:flex;gap:6px;border-bottom:1px solid var(--border);margin-bottom:20px}
+.filters .inp.wide,.filters input[type=search]{flex:1 1 220px;width:auto;min-width:min(100%,180px);max-width:100%}
+.split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);gap:20px;align-items:start;min-width:0;max-width:100%}
+.split>*{min-width:0}
+#wheelPreview,.gw-stage,.gw-svg{max-width:100%}
+.gw-svg{height:auto}
+.split.editor{grid-template-columns:minmax(280px,400px) minmax(0,1fr)}
+.split.look{grid-template-columns:minmax(260px,340px) minmax(0,1fr)}
+@media (max-width:520px){.inp.wide{width:100%;max-width:100%}}
+.field{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--border);min-width:0;flex-wrap:wrap}
+.field:last-child{border-bottom:none} .field .k{color:var(--muted);font-size:13px;min-width:0}
+.field .inp,.field select.inp,.field textarea.inp{min-width:0;max-width:100%}
+.field .inp.wide{width:min(260px,100%)}
+.field>.mono,.field>span.mono{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:right}
+.tabbar{display:flex;gap:6px;border-bottom:1px solid var(--border);margin-bottom:20px;flex-wrap:wrap}
 .tab{font:inherit;font-weight:600;font-size:13.5px;color:var(--muted);background:none;border:none;
   padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab:hover{color:var(--text)}
@@ -304,6 +317,18 @@ select.inp{width:auto;font-family:var(--sans)}
   .nav-collapsed .sidefoot{display:none}
 }
 /* Планшет / телефон: сайдбар — выезжающая панель (off-canvas drawer) */
+/* Средний экран: шапка не должна выталкивать выход за край */
+@media (max-width:1180px){
+  .updated{display:none}
+  .conn span:last-child{display:none}
+  .conn{padding:7px}
+  .who{padding:4px;max-width:none}
+  .who span,.who small{display:none}
+}
+@media (max-width:980px){
+  .split,.split.editor,.split.look{grid-template-columns:1fr}
+  .themebtn{padding:7px;font-size:0;gap:0}
+}
 @media (max-width:820px){
   body,body.nav-collapsed{grid-template-columns:1fr}
   aside{position:fixed;top:0;left:0;bottom:0;z-index:40;width:min(84vw,288px);padding:20px 0;
@@ -318,10 +343,16 @@ select.inp{width:auto;font-family:var(--sans)}
 @media (max-width:640px){
   .topbar{padding:12px 16px;gap:10px}
   .view{padding:18px 16px}
-  .updated{display:none}
-  .conn span:last-child{display:none} .conn{padding:7px}   /* на узком экране — только точка */
-  .crumb h1{font-size:15.5px;white-space:nowrap}
+  .crumb h1{font-size:15.5px;white-space:normal;overflow:visible;text-overflow:unset;line-height:1.2}
   .crumb small{display:none}
+  th,td{padding:10px 12px}
+  .srcbar .btnrow .btn{flex:1 1 calc(50% - 8px)}
+  .field{flex-direction:column;align-items:stretch;gap:6px}
+  .field .inp,.field .inp.wide,.field select.inp{width:100%}
+  .tgrp-h,.trow{flex-wrap:wrap}
+  .trow .ac{opacity:1}
+  .seg{display:flex;flex-wrap:wrap;overflow:visible}
+  .seg button{flex:1 1 auto}
   section+section{margin-top:22px}
   .card,.scen,.ov-status,.ov-svc{padding:16px}
   .statbar{gap:20px 24px;padding:14px 16px}
@@ -456,7 +487,7 @@ select.inp{width:auto;font-family:var(--sans)}
   color:var(--text);text-decoration:none;font-size:13.5px;font-weight:600}
 .ov-issues a:hover{background:var(--surface-2);color:var(--accent)}
 .ov-issues small{display:block;color:var(--muted);font-weight:450;font-size:12.5px;margin-top:2px}
-.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:var(--gap)}
+.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:var(--gap)}
 .ov-kpi{display:block;text-decoration:none;color:inherit;background:var(--surface-solid);border:1px solid var(--border);
   border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px;transition:border-color .14s,box-shadow .14s}
 a.ov-kpi:hover{border-color:var(--accent);box-shadow:var(--shadow-lg)}
@@ -464,7 +495,7 @@ a.ov-kpi:hover{border-color:var(--accent);box-shadow:var(--shadow-lg)}
 .ov-kpi .n{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;
   letter-spacing:-.03em;margin:6px 0 2px}
 .ov-kpi .s{color:var(--muted);font-size:12.5px}
-.ov-svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:var(--gap)}
+.ov-svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:var(--gap)}
 .ov-svc{display:flex;flex-direction:column;gap:10px;text-decoration:none;color:inherit;background:var(--surface-solid);
   border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);padding:var(--pad);
   transition:border-color .14s,box-shadow .14s}
@@ -507,19 +538,20 @@ a.ov-svc:hover{border-color:var(--accent);box-shadow:var(--shadow-lg)}
   font-size:11px;font-weight:700;flex:0 0 auto}
 .who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who small{display:block;color:var(--muted);font-size:10.5px;font-weight:500}
+@media (max-width:1180px){.who span,.who small{display:none}}
 .user-ava{width:34px;height:34px;border-radius:var(--r-sm);background:var(--accent-weak);color:var(--accent);
   display:grid;place-items:center;font-weight:700;font-size:13px;flex:0 0 auto}
 .user-name{display:flex;align-items:center;gap:10px}
 .user-name b{display:block;font-weight:650}
 .user-name small{color:var(--muted);font-size:12px}
-.role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
 .role-card{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px 14px;cursor:pointer;background:var(--surface-solid);
   text-align:left;font:inherit;color:var(--text)}
 .role-card:hover{border-color:var(--accent)}
 .role-card.on{border-color:var(--accent);background:var(--accent-weak);box-shadow:0 0 0 3px var(--accent-weak)}
 .role-card b{display:block;font-size:13.5px;margin-bottom:4px}
 .role-card small{color:var(--muted);font-size:12px;line-height:1.4}
-.perm-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.perm-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
 .perm-item{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border)}
 .perm-item:last-child{border-bottom:none}
 .perm-item input{margin-top:3px}
@@ -530,7 +562,7 @@ a.ov-svc:hover{border-color:var(--accent);box-shadow:var(--shadow-lg)}
 .lbl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 6px}
 .inp.block{width:100%;font-family:var(--sans)}
 .user-actions{display:flex;gap:8px;flex-wrap:wrap}
-@media (max-width:720px){.formgrid{grid-template-columns:1fr}.who span{display:none}}
+@media (max-width:720px){.formgrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1004,7 +1036,7 @@ async function viewService(svc){
     <div class="card"><div class="grid2">${senderFields||'<div class="svc-sub">—</div>'}</div></div>`;
   const testPanel=`<div class="card">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input id="testEmail" class="inp" type="email" placeholder="email для теста" style="flex:1;min-width:200px">
+        <input id="testEmail" class="inp" type="email" placeholder="email для теста" style="flex:1;min-width:min(100%,200px)">
         <button class="btn primary" onclick="sendTest('${esc(svc)}')">Отправить тест</button>
         <span class="svc-sub">Охват сейчас: <b id="reachN" class="mono">…</b></span>
       </div>
@@ -1090,7 +1122,7 @@ async function viewAnalytics(){
   await loadCore();
   const aud=await j('/admin/audience');
   const svcs=Object.entries(cache.kpi);
-  const kpiBlock=svcs.length?`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${svcs.map(([s,d])=>kpiCard(s,d)).join('')}</div>
+  const kpiBlock=svcs.length?`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">${svcs.map(([s,d])=>kpiCard(s,d)).join('')}</div>
     <p class="legend">Заполнение датчика — доля от бенчмарка, метка — уровень LeadHit. Цвет = просадка: <b class="green">норма</b> · <b class="yellow">&gt;20%</b> · <b class="red">&gt;30%</b>.</p>`
     :'<div class="card empty">Пока нет данных для сравнения.</div>';
   const opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
@@ -1232,7 +1264,7 @@ async function viewFeeds(){
         <span class="pill ${oc||yml?'live':'dev'}">${oc?'Источник: 1С':(yml?'Источник: YML витрины':'Источник: push-фиды')}</span>
         <span class="svc-sub">${oc?esc(cache.integration.onec_base_url||''):(yml?esc(cache.integration.catalog_yml_url||''):'1С не подключена')} · топ-5 обновлён ${esc(cat.t)}${cat.stale?' · <b style="color:var(--warn)">устарел &gt;24ч</b>':''}</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center">
+      <div class="btnrow">
         <button class="btn" ${oc?'':'disabled'} onclick="syncCatalog()">Синхронизировать из 1С</button>
         <button class="btn" ${yml?'':'disabled'} onclick="syncYml()">Синхронизировать из YML</button>
         <button class="btn" onclick="computeTop5()" title="Автоматически вычислить топ-5 по категориям из истории заказов">Пересчитать топ-5</button>
@@ -1575,7 +1607,7 @@ async function viewIntegration(){
       <div class="svc-sub">Один источник для всего: отсюда адрес подставляется в код выше, в ссылку
         отписки и кнопки «в магазин» в письмах и в проверку подключения. Пустое поле — берём
         значение из <span class="mono">.env</span> сервиса.</div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 18px">
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:0 18px">
         <label class="tf"><span>Адрес сервиса — сюда сайт шлёт события</span>
           <input class="inp" id="cfgPublicUrl" type="url" placeholder="https://hit.groster.me"
             value="${esc(g.public_base_url||'')}"></label>
@@ -1596,7 +1628,7 @@ async function viewIntegration(){
     </div>
 
     <div class="eyebrow" style="margin-top:20px"><h2>Статистика связи</h2><span class="rule"></span></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))">
       <div class="card">
         <div class="svc-name" style="margin-bottom:10px">Связь с сайтом</div>
         <div class="connbar ${conn.level}">
@@ -1638,7 +1670,7 @@ async function viewIntegration(){
     </div>
 
     <div class="eyebrow" style="margin-top:20px"><h2>Готовность к проду</h2><span class="rule"></span></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
           <div class="svc-name">Отправка писем</div>
@@ -1768,7 +1800,7 @@ function newBlock(t){return {
   mjml:{type:'mjml',mjml:'<mjml>\n  <mj-body>\n    <mj-section><mj-column>\n      <mj-text>Текст письма</mj-text>\n    </mj-column></mj-section>\n  </mj-body>\n</mjml>'}}[t];}
 function stripTags(h){return (h||'').replace(/<[^>]*>/g,'').trim();}
 // Кнопки разбиения импортированного html/mjml-блока (в инспекторе).
-function splitBtns(i){return `<div style="display:flex;gap:8px;margin-top:8px">
+function splitBtns(i){return `<div class="btnrow" style="margin-top:8px">
     <button class="btn" type="button" style="flex:1" onclick="decomposeSections(${i})" title="Каждая секция письма — отдельный блок, вид сохранится 1-в-1">Разбить на секции</button>
     <button class="btn" type="button" style="flex:1" onclick="decomposeBlock(${i})" title="На простые блоки конструктора — редактируемо, но вёрстка станет одностолбцовой">Разобрать на блоки</button>
   </div>
@@ -1811,12 +1843,12 @@ async function viewTemplates(){
     <div class="toolbar" style="margin-bottom:16px">
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
         <button class="btn" onclick="location.hash='#/templates'">← Шаблоны</button>
-        <input class="inp" value="${esc(tplName)}" placeholder="Название шаблона" onchange="tplName=this.value;tplTouch()" style="font-weight:600;min-width:160px">
+        <input class="inp" value="${esc(tplName)}" placeholder="Название шаблона" onchange="tplName=this.value;tplTouch()" style="font-weight:600;min-width:min(100%,160px);max-width:100%">
         ${typeSel}
         ${activeBtn}
         <div class="seg">${tab('builder','Конструктор')}${tab('design','Оформление')}</div>
       </div>
-      <div style="display:flex;gap:10px;align-items:center">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         ${tplCodePage()?'':`<button class="btn" onclick="tplPreviewOn=!tplPreviewOn;viewTemplates()" title="Показать/скрыть предпросмотр" style="display:inline-flex;align-items:center;gap:7px">${ic(tplPreviewOn?'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="2.6"/>':'<path d="M2 12s4-7 10-7c2.2 0 4 .8 5.5 1.8M22 12s-4 7-10 7c-2.2 0-4-.8-5.5-1.8"/><path d="M4 4l16 16"/>',16)}${tplPreviewOn?'Скрыть превью':'Показать превью'}</button>
         ${tplPreviewOn?`<div class="seg"><button class="${tplDevice==='desktop'?'active':''}" onclick="tplDevice='desktop';viewTemplates()">Десктоп</button><button class="${tplDevice==='mobile'?'active':''}" onclick="tplDevice='mobile';viewTemplates()">Мобайл</button></div>`:''}`}</div>
     </div>
@@ -1916,7 +1948,7 @@ function renderBuilder(){
   const list=tplBlocks.length? tplBlocks.map((b,i)=>blkCard(b,i)).join('')
     : `<div class="tpl-empty">Пусто — добавьте блоки из палитры выше.</div>`;
   const editor=`<div ${tplPreviewOn?'':'style="max-width:720px;margin:0 auto"'}>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">
         <div class="pal-lbl" style="margin:0">Добавить блок</div>
         <div style="display:flex;gap:10px;align-items:center">
           <input type="file" id="tplImport" accept=".html,.htm,.mjml,text/html" style="display:none" onchange="importHtml(this)">
@@ -1927,7 +1959,7 @@ function renderBuilder(){
       <div class="tpl-pal">${pal}</div>
       <div class="pal-lbl">Блоки письма ${tplBlocks.length?`· ${tplBlocks.length}`:''}</div>
       <div id="tplList">${list}</div>
-      <div style="display:flex;gap:8px;margin-top:14px">
+      <div class="btnrow" style="margin-top:14px">
         <button class="btn primary" style="flex:1" onclick="saveBlocks()">Сохранить шаблон</button>
         <button class="btn" onclick="resetBlocks()" title="Отменить несохранённые изменения">Отменить</button>
       </div>
@@ -1935,11 +1967,11 @@ function renderBuilder(){
     </div>`;
   const preview=`<div>
       <div class="card" style="display:flex;justify-content:center;background:var(--surface-2);padding:16px;position:sticky;top:12px">
-        <iframe id="tplframe" title="Предпросмотр" sandbox="" style="width:${dev?'380px':'100%'};max-width:${dev?'380':'680'}px;height:600px;border:0;background:#fff;border-radius:10px"></iframe>
+        <iframe id="tplframe" title="Предпросмотр" sandbox="" style="width:100%;max-width:${dev?'380':'680'}px;height:600px;border:0;background:#fff;border-radius:10px"></iframe>
       </div>
     </div>`;
   $('tplBody').innerHTML = tplPreviewOn
-    ? `<div class="grid" style="grid-template-columns:400px minmax(0,1fr);align-items:start;gap:20px">${editor}${preview}</div>`
+    ? `<div class="split editor">${editor}${preview}</div>`
     : editor;
 }
 function blkCard(b,i){
@@ -2408,7 +2440,7 @@ function renderLook(){
   const fld=(k,label)=>`<div class="field"><span class="k">${label}</span>
     <input class="inp wide" type="text" value="${esc(tplLook[k]||'')}"
       oninput="tplLook['${k}']=this.value; clearTimeout(window._tp); window._tp=setTimeout(refreshTplPreview,250)"></div>`;
-  $('tplBody').innerHTML=`<div class="grid" style="grid-template-columns:340px minmax(0,1fr);align-items:start;gap:20px">
+  $('tplBody').innerHTML=`<div class="split look">
     <div>
       <div class="card">
         <div class="field"><span class="k">Цвет бренда</span>
@@ -2425,14 +2457,14 @@ function renderLook(){
       </div>
       <div class="eyebrow" style="margin-top:18px"><h2>Тест-письмо</h2><span class="rule"></span></div>
       <div class="card">
-        <div style="display:flex;gap:8px"><input id="tpl_test_to" class="inp wide" type="email" placeholder="email для теста" ${tplSvc?'':'disabled'}>
+        <div class="btnrow"><input id="tpl_test_to" class="inp wide" type="email" placeholder="email для теста" style="flex:1 1 160px;width:auto" ${tplSvc?'':'disabled'}>
           <button class="btn" onclick="tplTest()" ${tplSvc?'':'disabled'}>Отправить</button></div>
         <div class="svc-sub" style="margin-top:8px">${tplSvc?`Письмо сценария «${esc(SVC[tplSvc].ru)}» с активным шаблоном и оформлением.`:'Прикрепите тип, чтобы отправить тест.'}</div>
       </div>
     </div>
     <div class="card" style="display:flex;justify-content:center;background:var(--surface-2);padding:16px">
       <iframe id="tplframe" title="Предпросмотр письма" sandbox="" src="${tplPreviewSrc()}"
-        style="width:${dev?'380px':'100%'};max-width:${dev?'380':'680'}px;height:600px;border:0;background:#fff;border-radius:10px"></iframe>
+        style="width:100%;max-width:${dev?'380':'680'}px;height:600px;border:0;background:#fff;border-radius:10px"></iframe>
     </div></div>`;
 }
 async function saveTplLook(){
@@ -2616,7 +2648,7 @@ function renderWheel(){
       <button class="btn primary" onclick="saveWheel()">Сохранить</button>
     </div>
   </section>
-  <section class="grid" style="grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:20px;align-items:start">
+  <section class="split">
     <div>
       <div class="eyebrow"><h2>Оформление попапа</h2><span class="rule"></span></div>
       <div class="card">
@@ -2649,7 +2681,7 @@ function renderWheel(){
       <div class="card">
         <div class="svc-sub" style="margin-bottom:8px">Вставьте перед <code>&lt;/body&gt;</code> на страницах groster.me — попап откроется сам через заданную задержку:</div>
         <textarea class="inp wide" readonly rows="4" id="wheelSnippet"
-          style="font-family:ui-monospace,Menlo,monospace;font-size:12.5px;resize:vertical">${esc(snippet)}</textarea>
+          style="width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;resize:vertical">${esc(snippet)}</textarea>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
           <button class="btn" onclick="copyWheelSnippet()">Копировать код</button>
           <a class="btn" href="/wheel" target="_blank">Открыть страницу-лендинг</a>
@@ -2730,12 +2762,12 @@ async function viewSettings(){
       const f=(byGroup[g]||[]).map(([k,m])=>setField(k,s.values[k],m)).join('');
       return f?`<div><div class="eyebrow"><h2>${title}</h2><span class="rule"></span></div><div class="card">${f}</div></div>`:'';
     }).join('');
-    $('settingsBody').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${cards}</div>
+    $('settingsBody').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">${cards}</div>
       <p class="legend">Интервалы воркеров и синхронизации 1С применяются после перезапуска процесса воркеров, окно атрибуции — сразу.</p>`;
   } else {
     const st=(ok,on,off)=>`<span class="pill ${ok?'live':'dev'}">${ok?esc(on):off}</span>`;
     const ro=s.readonly;
-    $('settingsBody').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    $('settingsBody').innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
       <div class="card">
         <div class="svc-name" style="margin-bottom:8px">Почта</div>
         <div class="field"><span class="k">mailer-service</span>${st(ro.smtp_configured, ro.mail_status||ro.smtp_host, 'на вкладке «Почта»')}</div>
@@ -2748,7 +2780,7 @@ async function viewSettings(){
           <input class="inp wide" id="onec_base_url" type="text" placeholder="https://1c.groster.me/base/hs/grosterhit/v1" value="${esc(ro.onec_base_url||'')}"></div>
         <div class="field"><span class="k">Токен (Bearer)</span>
           <input class="inp wide" id="onec_token" type="password" placeholder="${ro.onec_token_set?'●●●●● (сохранён, оставьте пустым)':'не задан'}"></div>
-        <div style="display:flex;gap:8px;margin-top:12px">
+        <div class="btnrow" style="margin-top:12px">
           <button class="btn primary" onclick="saveOnec()">Сохранить подключение</button>
           <button class="btn" onclick="testOnec()">Проверить связь</button>
         </div>
@@ -2801,7 +2833,7 @@ async function loadMail(){
     <button type="button" class="btn" style="margin:0 4px" onclick="mailPreset('gmail')">Gmail</button>
     — подставит хост/порт; логин, пароль приложения и From укажите сами.
   </div>`;
-  box.innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+  box.innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
     <div class="card">
       <div class="field"><span class="k">${m.local?'Режим':'Микросервис'}</span>
         <span class="pill ${live?'live':'dev'}">${m.local?esc(modeLabel):esc(m.service_url)}</span></div>
@@ -2829,8 +2861,8 @@ async function loadMail(){
     <div class="card">
       <div class="svc-name" style="margin-bottom:8px">Проверка</div>
       <div class="svc-sub" style="margin-bottom:12px">Отправить тестовое письмо через текущий транспорт (sendmail / SMTP).</div>
-      <div style="display:flex;gap:8px">
-        <input id="mail_test_to" class="inp wide" type="email" placeholder="email для теста">
+      <div class="btnrow">
+        <input id="mail_test_to" class="inp wide" type="email" placeholder="email для теста" style="flex:1 1 160px;width:auto">
         <button class="btn" onclick="testMail()">Отправить тест</button>
       </div>
       <div id="mail_test_result" class="svc-sub" style="margin-top:10px"></div>
