@@ -1211,7 +1211,10 @@ function snippetBase(){
 }
 function trackSnippet(){
   const o=snippetBase();
-  return `<script>
+  // grDataLayer — ДО загрузчика: иначе ранние пуши до load track.js теряются.
+  // Вставлять в общий layout / GTM All Pages (каталог + корзина + чекаут + thank-you).
+  return `<script>window.grDataLayer = window.grDataLayer || [];<\/script>
+<script>
   window.grConfig = { clid: 'groster', endpoint: '${o}', wheel: { delay: 15 } };
   (function(){ var s=document.createElement('script'); s.async=true;
     s.src='${o}/track.js?ver='+Math.floor(Date.now()/1e8);
@@ -1230,13 +1233,17 @@ function intSnippets(){
   return [
     {id:'tag', t:'1. Тег', ok:!!g.last_ping_at,
      title:'Один тег на все страницы',
-     hint:'Вставьте перед <code>&lt;/head&gt;</code> на всех страницах сайта. Тег на сайте больше '+
-          'не трогаете — трекер, колесо и захват email правятся здесь.',
+     hint:'Вставьте <b>один раз в общий layout</b> перед <code>&lt;/head&gt;</code> (Битрикс: '+
+          'header/общий шаблон; SPA: корневой layout) <b>или</b> в GTM с триггером All Pages. '+
+          'Нужен на каталоге, корзине, оформлении и thank-you — не только на главной. Тег на '+
+          'сайте больше не трогаете: трекер, колесо и захват email правятся здесь. Карта '+
+          'покрытия — <code>docs/site_integration.md</code> → «Куда вставлять и как покрыть сайт».',
      code:trackSnippet(),
-     note:'<code>wheel.delay</code> — через сколько секунд всплывает колесо (частота «раз в N дней» — '+
+     note:'В сниппете уже есть <code>grDataLayer</code> — копируйте целиком. '+
+          '<code>wheel.delay</code> — через сколько секунд всплывает колесо (частота «раз в N дней» — '+
           'в разделе колеса). Захват email из форм включён по умолчанию. Если на сайте уже есть '+
           'GA4/GTM-разметка электронной торговли, шаги 2 и 5 делать не нужно — корзина и заказы '+
-          'подхватятся сами.'},
+          'подхватятся сами. Не дублируйте <code>track.js</code> и <code>trigger.js</code> на одной странице.'},
 
     {id:'cart', t:'2. Корзина', ok:!!g.cart_sessions_24h,
      title:'Состав корзины',
