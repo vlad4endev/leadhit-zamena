@@ -1,6 +1,8 @@
-"""Авторизация админки: один пароль из окружения + подписанная кука-сессия (stdlib hmac).
+"""Авторизация админки: учётки в БД + подписанная кука-сессия (stdlib hmac).
 
-Пустой ADMIN_PASSWORD → вход отключён (дев / защита на NPM Basic Auth, см. nginx.npm.conf).
+Пустой ADMIN_PASSWORD и пустая таблица admin_users → вход отключён (дев / NPM Basic Auth).
+Первый вход по ADMIN_USERNAME/ADMIN_PASSWORD заводит администратора в БД; дальше логин
+только по учёткам из раздела «Пользователи».
 Кука: base64("username:exp") + "." + hmac_sha256(secret). Подпись = SESSION_SECRET или пароль.
 Гейт (см. main.py) закрывает /admin*: HTML-запрос без сессии → редирект на /login, XHR → 401.
 """
@@ -25,6 +27,7 @@ _PAGE = os.path.join(os.path.dirname(__file__), "static", "login.html")
 
 
 def enabled() -> bool:
+    """Синхронный признак: пароль в окружении. Полная проверка — auth_required()."""
     return bool(settings.admin_password)
 
 
@@ -42,21 +45,29 @@ def _make_token(username: str) -> str:
     return f"{b64}.{_sign(payload)}"
 
 
-def valid_session(request: Request) -> bool:
-    if not enabled():
-        return True
+def session_username(request: Request) -> str | None:
+    """Имя из валидной куки или None (нет куки / подпись / срок)."""
     token = request.cookies.get(COOKIE)
     if not token or "." not in token:
-        return False
+        return None
     b64, sig = token.rsplit(".", 1)
     try:
         payload = base64.urlsafe_b64decode(b64.encode()).decode()
     except Exception:  # noqa: BLE001
-        return False
-    if not hmac.compare_digest(sig, _sign(payload)):  # подпись подделана
-        return False
-    _, _, exp = payload.rpartition(":")
-    return exp.isdigit() and int(exp) > time.time()  # не истекла
+        return None
+    if not hmac.compare_digest(sig, _sign(payload)):
+        return None
+    username, _, exp = payload.rpartition(":")
+    if not username or not exp.isdigit() or int(exp) <= time.time():
+        return None
+    return username
+
+
+def valid_session(request: Request) -> bool:
+    """Совместимость со старым синхронным гейтом: кука валидна или вход выключен."""
+    if not enabled():
+        return True
+    return session_username(request) is not None
 
 
 def unauthorized(request: Request) -> Response:
@@ -64,6 +75,11 @@ def unauthorized(request: Request) -> Response:
     if "text/html" in request.headers.get("accept", ""):
         return Response(status_code=303, headers={"Location": "/login"})
     return JSONResponse({"ok": False, "reason": "unauthorized"}, status_code=401)
+
+
+def forbidden() -> JSONResponse:
+    return JSONResponse({"ok": False, "reason": "Недостаточно прав для этого раздела"},
+                        status_code=403)
 
 
 def _set_cookie(resp: Response, request: Request, username: str) -> None:
@@ -74,24 +90,31 @@ def _set_cookie(resp: Response, request: Request, username: str) -> None:
 
 @router.get("/login")
 async def login_page(request: Request) -> Response:
-    if not enabled() or valid_session(request):
+    from app import users
+    needed = await users.auth_required()
+    if not needed:
+        return Response(status_code=303, headers={"Location": "/admin"})
+    if session_username(request) and await users.current_user(request):
         return Response(status_code=303, headers={"Location": "/admin"})
     return FileResponse(_PAGE, headers={"Cache-Control": "no-cache"})
 
 
 @router.post("/login")
 async def login(request: Request) -> Response:
-    if not enabled():
+    from app import users
+    if not await users.auth_required():
         return JSONResponse({"ok": True})  # вход отключён — считаем всех авторизованными
     body = await request.json()
     user = str(body.get("username") or "")
     pwd = str(body.get("password") or "")
-    ok = (hmac.compare_digest(user, settings.admin_username)
-          and hmac.compare_digest(pwd, settings.admin_password))
-    if not ok:
+    account = await users.authenticate(user, pwd)
+    if account is None:
         return JSONResponse({"ok": False, "reason": "Неверный логин или пароль"}, status_code=401)
-    resp = JSONResponse({"ok": True})
-    _set_cookie(resp, request, user)
+    resp = JSONResponse({"ok": True, "user": {
+        "username": account["username"], "display_name": account["display_name"],
+        "role": account["role"],
+    }})
+    _set_cookie(resp, request, account["username"])
     return resp
 
 
@@ -103,7 +126,7 @@ async def logout() -> Response:
 
 
 def _demo() -> None:
-    # Валидная кука проходит; подделка подписи и истёкший срок — нет.
+    # Валидная кука прочитана; подделка подписи и истёкший срок — нет.
     settings.admin_password = "secret"
     settings.session_secret = ""
 
@@ -111,6 +134,7 @@ def _demo() -> None:
         def __init__(self, token):
             self.cookies = {COOKIE: token} if token else {}
     good = _make_token("admin")
+    assert session_username(Req(good)) == "admin"
     assert valid_session(Req(good))
     assert not valid_session(Req(None))
     assert not valid_session(Req(good[:-1] + ("0" if good[-1] != "0" else "1")))  # битая подпись

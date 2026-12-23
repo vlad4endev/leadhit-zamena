@@ -448,6 +448,37 @@ select.inp{width:auto;font-family:var(--sans)}
 .cond.fixed .cond-t{color:var(--muted)}
 .cond-inp{width:74px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;text-align:center}
 .cond-inp:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-weak)}
+/* Пользователи админки */
+.who{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--bg);
+  color:var(--text);border-radius:999px;padding:4px 10px 4px 4px;font-size:12.5px;font-weight:550;max-width:220px}
+.who .ava{width:26px;height:26px;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;
+  font-size:11px;font-weight:700;flex:0 0 auto}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who small{display:block;color:var(--muted);font-size:10.5px;font-weight:500}
+.user-ava{width:34px;height:34px;border-radius:10px;background:var(--accent-weak);color:var(--accent);
+  display:grid;place-items:center;font-weight:700;font-size:13px;flex:0 0 auto}
+.user-name{display:flex;align-items:center;gap:10px}
+.user-name b{display:block;font-weight:650}
+.user-name small{color:var(--muted);font-size:12px}
+.role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.role-card{border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer;background:var(--bg);
+  text-align:left;font:inherit;color:var(--text)}
+.role-card:hover{border-color:var(--accent)}
+.role-card.on{border-color:var(--accent);background:var(--accent-weak);box-shadow:0 0 0 3px var(--accent-weak)}
+.role-card b{display:block;font-size:13.5px;margin-bottom:4px}
+.role-card small{color:var(--muted);font-size:12px;line-height:1.4}
+.perm-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.perm-item{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border)}
+.perm-item:last-child{border-bottom:none}
+.perm-item input{margin-top:3px}
+.perm-item b{display:block;font-size:13px}
+.perm-item small{color:var(--muted);font-size:12px}
+.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.formgrid .full{grid-column:1/-1}
+.lbl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 6px}
+.inp.block{width:100%;font-family:var(--sans)}
+.user-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:720px){.formgrid{grid-template-columns:1fr}.who span{display:none}}
 </style>
 </head>
 <body>
@@ -473,6 +504,10 @@ select.inp{width:auto;font-family:var(--sans)}
     <div class="crumb"><h1 id="title">—</h1><small id="subtitle"></small></div>
     <a class="conn" id="conn" href="#/integration" title="Связь с сайтом"><span class="cdot"></span><span id="connText">связь: —</span></a>
     <span class="updated" id="updated"></span>
+    <div class="who" id="whoami" title="Текущий пользователь" hidden>
+      <div class="ava" id="whoAva">A</div>
+      <div><span id="whoName">—</span><small id="whoRole"></small></div>
+    </div>
     <button class="themebtn" id="themebtn" title="Сменить тему"></button>
     <button class="themebtn" id="logoutbtn" title="Выйти" aria-label="Выйти">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
@@ -488,7 +523,8 @@ select.inp{width:auto;font-family:var(--sans)}
 const $ = id => document.getElementById(id);
 let _pending=0;
 const j = (u,o) => { _pending++; document.getElementById('loadbar').classList.add('on');
-  return fetch(u,o).then(r=>{ if(r.status===401){ location='/login'; throw new Error('unauthorized'); }
+  return fetch(u,o).then(async r=>{ if(r.status===401){ location='/login'; throw new Error('unauthorized'); }
+      if(r.status===403){ const d=await r.json().catch(()=>({})); throw new Error(d.reason||'Недостаточно прав для этого раздела'); }
       if(!r.ok) throw new Error(`${(o&&o.method)||'GET'} ${u} → HTTP ${r.status}`); return r.json(); })
     .finally(()=>{ if(--_pending<=0){_pending=0; document.getElementById('loadbar').classList.remove('on');} }); };
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -516,9 +552,13 @@ const NAV = [
   {id:'analytics', t:'Аналитика', icon:'chart'},
   {id:'emails', t:'Журнал писем', icon:'mail'},
   {g:'Система'},
+  {id:'users', t:'Пользователи', icon:'users'},
   {id:'settings', t:'Настройки', icon:'sliders'},
   {id:'integration', t:'Интеграция', icon:'plug'},
 ];
+const NAV_PERM = {overview:'overview',leads:'leads',services:'services',feeds:'feeds',templates:'templates',
+  wheel:'wheel',report:'report',analytics:'analytics',emails:'emails',users:'users',settings:'settings',
+  integration:'integration'};
 const ICON = {
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   zap:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
@@ -536,6 +576,7 @@ const ICON = {
 };
 
 let cache = {};       // config, kpi, feeds, integration
+let me = null;        // текущая учётка + доступы
 let toastT;
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show');
   clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2200); }
@@ -557,13 +598,41 @@ function toggleTheme(){
 }
 
 /* Nav */
+function can(perm){
+  if(!me || !me.user) return true;
+  if(me.user.role==='admin') return true;
+  return (me.user.permissions||[]).includes(perm);
+}
+function firstAllowed(){
+  const hit=NAV.find(n=>n.id && can(NAV_PERM[n.id]||n.id));
+  return hit?hit.id:'overview';
+}
 function buildNav(){
-  $('nav').innerHTML = NAV.map(n=> n.g
+  const items=[];
+  for(let i=0;i<NAV.length;i++){
+    const n=NAV[i];
+    if(n.g){
+      const rest=NAV.slice(i+1);
+      const until=rest.findIndex(x=>x.g);
+      const group=until<0?rest:rest.slice(0,until);
+      if(group.some(x=>can(NAV_PERM[x.id]||x.id))) items.push(n);
+    } else if(can(NAV_PERM[n.id]||n.id)) items.push(n);
+  }
+  $('nav').innerHTML = items.map(n=> n.g
     ? `<div class="navgroup">${esc(n.g)}</div>`
     : `<a class="navlink" data-id="${n.id}" href="#/${n.id}" title="${esc(n.t)}">
          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[n.icon]}</svg>
          <span>${esc(n.t)}</span>${n.svc?`<span class="sdot" data-sdot="${n.svc}"></span>`:''}</a>`
   ).join('');
+}
+function renderWho(){
+  const box=$('whoami'); if(!box || !me || !me.user) return;
+  box.hidden=false;
+  const name=me.user.display_name||me.user.username;
+  $('whoName').textContent=name;
+  $('whoRole').textContent=me.user.role_label||me.user.role;
+  $('whoAva').textContent=(name||'?').trim().slice(0,1).toUpperCase();
+  box.title=`${name} · ${me.user.username}`;
 }
 function markActive(route){
   document.querySelectorAll('.navlink').forEach(a=>a.classList.toggle('active', a.dataset.id===route));
@@ -571,10 +640,20 @@ function markActive(route){
 
 /* Data */
 async function loadCore(){
-  const [config,kpi,feeds,integration,meta] = await Promise.all([
-    j('/admin/config'), j('/admin/kpi'), j('/admin/feeds-status'), j('/admin/integration'), j('/admin/scenario-meta')]);
-  cache={config,kpi,feeds,integration,meta};
-  config.forEach(s=>{const d=document.querySelector(`[data-sdot="${s.service}"]`); if(d)d.className='sdot'+(s.enabled?'':' off');});
+  const jobs={
+    conn: j('/admin/conn').catch(()=>null),
+  };
+  if(can('overview')||can('services')) jobs.config=j('/admin/config');
+  if(can('overview')||can('analytics')) jobs.kpi=j('/admin/kpi');
+  if(can('overview')||can('feeds')) jobs.feeds=j('/admin/feeds-status');
+  if(can('integration')||can('feeds')) jobs.integration=j('/admin/integration');
+  if(can('services')) jobs.meta=j('/admin/scenario-meta');
+  const got=await Promise.all(Object.entries(jobs).map(async ([k,p])=>[k,await p]));
+  got.forEach(([k,v])=>{ if(v!=null) cache[k]=v; });
+  if(cache.conn){
+    cache.integration={...(cache.integration||{}), ...cache.conn};
+  }
+  (cache.config||[]).forEach(s=>{const d=document.querySelector(`[data-sdot="${s.service}"]`); if(d)d.className='sdot'+(s.enabled?'':' off');});
   $('updated').textContent='обновлено '+new Date().toLocaleTimeString('ru-RU');
   renderConn();
 }
@@ -655,6 +734,8 @@ function renderConn(){
   el.className='conn '+s.level;
   $('connText').textContent='связь: '+s.short;
   el.title=s.title+'. '+s.text;
+  if(can('integration')){ el.setAttribute('href','#/integration'); el.style.pointerEvents=''; }
+  else { el.removeAttribute('href'); el.style.pointerEvents='none'; }
 }
 function freshInfo(iso){ if(!iso)return{t:'—',stale:true};
   const d=new Date(iso),h=(Date.now()-d)/36e5;
@@ -2806,12 +2887,218 @@ async function run(s){
   toast(r.ok?`${SVC[s]?.ru||s}: обработано ${r.processed}`:`Ошибка: ${r.reason||''}`); route();
 }
 
+/* Пользователи */
+let userFilter={q:'',role:'',status:''};
+let userDraft=null;
+function roleMeta(id){ return ((me&&me.roles)||[]).find(r=>r.id===id) || {id,label:id,hint:'',permissions:[]}; }
+function permMeta(){ return (me&&me.permissions)||[]; }
+function initials(name){ return String(name||'?').trim().slice(0,1).toUpperCase(); }
+function fmtWhen(iso){ return iso?new Date(iso).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'ещё не входил'; }
+function genPassword(){
+  const abc='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const buf=new Uint32Array(12); crypto.getRandomValues(buf);
+  return Array.from(buf,n=>abc[n%abc.length]).join('');
+}
+async function viewUsers(){
+  setTitle('Пользователи','роли и доступы');
+  const qs=new URLSearchParams();
+  if(userFilter.q)qs.set('q',userFilter.q);
+  if(userFilter.role)qs.set('role',userFilter.role);
+  if(userFilter.status)qs.set('status',userFilter.status);
+  const d=await j('/admin/users?'+qs);
+  const tile=(l,n,s)=>`<div class="tile"><div class="l">${l}</div><div class="n">${num(n)}</div><div class="s">${s}</div></div>`;
+  const opt=(v,l,cur)=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`;
+  const roles=(me.roles||[]).map(r=>opt(r.id,r.label,userFilter.role)).join('');
+  const rows=(d.items||[]).map(u=>`<tr onclick="location.hash='#/users/${u.id}'" style="cursor:pointer">
+    <td><div class="user-name"><div class="user-ava">${esc(initials(u.display_name||u.username))}</div>
+      <div><b>${esc(u.display_name||u.username)}</b><small class="mono">${esc(u.username)}</small></div></div></td>
+    <td><span class="pill ${u.role==='admin'?'clicked':'queued'}">${esc(u.role_label)}</span></td>
+    <td>${(u.permissions||[]).length} разд.</td>
+    <td><span class="pill ${u.is_active?'sent':'unsubscribed'}">${u.is_active?'активен':'отключён'}</span></td>
+    <td class="mono">${esc(fmtWhen(u.last_login_at))}</td>
+  </tr>`).join('');
+  $('view').innerHTML=`<section><div class="grid tiles">
+    ${tile('Всего',d.stats.total,'учёток в админке')}
+    ${tile('Активны',d.stats.active,'могут войти')}
+    ${tile('Администраторы',d.stats.admins,'полный доступ')}
+    ${tile('Отключены',d.stats.disabled,'вход закрыт')}
+  </div></section>
+  <section><div class="eyebrow"><h2>Список пользователей</h2><span class="rule"></span></div>
+    <div class="filters">
+      <input class="inp wide" type="search" placeholder="поиск по имени или логину" value="${esc(userFilter.q)}"
+        oninput="onUserSearch(this)">
+      <select class="inp" onchange="userFilter.role=this.value;viewUsers()">
+        ${opt('','Все роли',userFilter.role)}${roles}</select>
+      <select class="inp" onchange="userFilter.status=this.value;viewUsers()">
+        ${opt('','Все статусы',userFilter.status)}${opt('active','Активны',userFilter.status)}${opt('disabled','Отключены',userFilter.status)}</select>
+      <button class="btn primary" onclick="location.hash='#/users/new'">Добавить пользователя</button>
+    </div>
+    ${rows?`<div class="tablewrap"><table><thead><tr>
+      <th>Пользователь</th><th>Роль</th><th>Доступы</th><th>Статус</th><th>Последний вход</th>
+    </tr></thead><tbody>${rows}</tbody></table></div>`
+    :`<div class="tablewrap"><div class="empty">${userFilter.q||userFilter.role||userFilter.status?'Никого не нашли.':'Пока только вы. Добавьте коллег и выдайте им роли.'}</div></div>`}
+    <p class="legend">Роль задаёт готовый набор разделов. «Свой набор» позволяет отметить доступы вручную. Отключённый пользователь не сможет войти.</p>
+  </section>`;
+}
+function emptyDraft(){
+  return {id:null,username:'',display_name:'',password:'',role:'operator',
+    permissions:[...roleMeta('operator').permissions],is_active:true};
+}
+function renderUserForm(){
+  const u=userDraft; const creating=!u.id;
+  const roles=(me.roles||[]).map(r=>`<button type="button" class="role-card ${u.role===r.id?'on':''}" onclick="pickRole('${r.id}')">
+    <b>${esc(r.label)}</b><small>${esc(r.hint)}</small></button>`).join('');
+  const groups={};
+  permMeta().forEach(p=>(groups[p.group]=groups[p.group]||[]).push(p));
+  const locked=u.role!=='custom';
+  const permHtml=Object.entries(groups).map(([g,items])=>`<div class="card"><div class="svc-name" style="margin-bottom:6px">${esc(g)}</div>
+    ${items.map(p=>`<label class="perm-item"><input type="checkbox" ${u.permissions.includes(p.id)?'checked':''} ${locked?'disabled':''}
+      onchange="togglePerm('${p.id}',this.checked)"><span><b>${esc(p.label)}</b><small>${esc(p.hint)}</small></span></label>`).join('')}
+  </div>`).join('');
+  $('view').innerHTML=`<section>
+    <div class="filters"><a class="btn" href="#/users">← к списку</a></div>
+    <div class="eyebrow"><h2>${creating?'Новый пользователь':'Карточка пользователя'}</h2><span class="rule"></span></div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="formgrid">
+        <div><label class="lbl" for="ufName">Имя</label>
+          <input class="inp block" id="ufName" value="${esc(u.display_name)}" placeholder="Как показывать в списке"
+            oninput="userDraft.display_name=this.value"></div>
+        <div><label class="lbl" for="ufLogin">Логин</label>
+          <input class="inp block" id="ufLogin" value="${esc(u.username)}" ${creating?'':'disabled'} placeholder="ivan.petrov"
+            oninput="userDraft.username=this.value"></div>
+        ${creating?`<div class="full"><label class="lbl" for="ufPass">Пароль</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input class="inp block" id="ufPass" type="text" value="${esc(u.password)}" placeholder="не короче 8 символов"
+              oninput="userDraft.password=this.value" style="flex:1;min-width:180px">
+            <button type="button" class="btn" onclick="syncUserDraftFromForm();userDraft.password=genPassword();renderUserForm()">Сгенерировать</button>
+          </div></div>`:''}
+        <div class="full"><label class="switch"><input type="checkbox" ${u.is_active?'checked':''} onchange="userDraft.is_active=this.checked">
+          <span class="track"></span><span class="lbl">Может входить в админку</span></label></div>
+      </div>
+    </div>
+    <div class="eyebrow"><h2>Роль</h2><span class="rule"></span></div>
+    <div class="role-grid" style="margin-bottom:18px">${roles}</div>
+    <div class="eyebrow"><h2>Доступ к разделам</h2><span class="rule"></span></div>
+    <p class="legend" style="margin-top:0">${locked?'Набор разделов задаёт роль. Чтобы отметить доступы вручную, выберите «Свой набор».':'Отметьте разделы, которые увидит этот пользователь.'}</p>
+    <div class="perm-groups">${permHtml}</div>
+    <div class="user-actions" style="margin-top:18px">
+      <button class="btn primary" onclick="saveUser()">${creating?'Создать пользователя':'Сохранить'}</button>
+      ${creating?'':`<button class="btn" onclick="resetUserPassword()">Сменить пароль</button>
+        <button class="btn" onclick="toggleUserActive()">${u.is_active?'Отключить вход':'Включить вход'}</button>
+        <button class="btn" onclick="deleteUser()">Удалить</button>`}
+    </div>
+    ${creating?'':`<div class="card" style="margin-top:16px"><div class="svc-name" style="margin-bottom:8px">Новый пароль</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input class="inp block" id="ufNewPass" type="text" placeholder="оставьте пустым, если пароль не меняете" style="flex:1;min-width:180px">
+        <button type="button" class="btn" onclick="$('ufNewPass').value=genPassword()">Сгенерировать</button>
+      </div>
+      <div class="svc-sub" style="margin-top:8px">Последний вход: ${esc(fmtWhen(u.last_login_at))}</div></div>`}
+  </section>`;
+}
+function syncUserDraftFromForm(){
+  if(!userDraft) return;
+  if($('ufName')) userDraft.display_name=$('ufName').value;
+  if($('ufLogin') && !userDraft.id) userDraft.username=$('ufLogin').value;
+  if($('ufPass')) userDraft.password=$('ufPass').value;
+}
+function onUserSearch(el){
+  userFilter.q=el.value;
+  const pos=el.selectionStart;
+  clearTimeout(window._ut);
+  window._ut=setTimeout(async ()=>{
+    await viewUsers();
+    const inp=$('view') && $('view').querySelector('input[type=search]');
+    if(!inp) return;
+    inp.focus();
+    try{ inp.setSelectionRange(pos,pos); }catch(_){}
+  },300);
+}
+function pickRole(role){
+  syncUserDraftFromForm();
+  userDraft.role=role;
+  userDraft.permissions=[...(roleMeta(role).permissions||[])];
+  if(role==='custom' && !userDraft.permissions.length) userDraft.permissions=['overview'];
+  renderUserForm();
+}
+function togglePerm(id,on){
+  const set=new Set(userDraft.permissions||[]);
+  if(on) set.add(id); else set.delete(id);
+  userDraft.permissions=[...set];
+}
+async function viewUserNew(){
+  setTitle('Новый пользователь','логин, роль и доступы');
+  if(!me.roles){ const meta=await j('/admin/users/meta'); me.roles=meta.roles; me.permissions=meta.permissions; }
+  userDraft=emptyDraft();
+  renderUserForm();
+}
+async function viewUserEdit(id){
+  setTitle('Пользователь','роль и доступы');
+  if(!me.roles){ const meta=await j('/admin/users/meta'); me.roles=meta.roles; me.permissions=meta.permissions; }
+  const d=await j('/admin/users/'+encodeURIComponent(id));
+  if(!d.ok){ $('view').innerHTML='<section><div class="card empty">Пользователь не найден.</div></section>'; return; }
+  userDraft={...d.user, password:''};
+  renderUserForm();
+}
+async function saveUser(){
+  syncUserDraftFromForm();
+  const u=userDraft;
+  if(!u.id){
+    const r=await fetch('/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:u.username,display_name:u.display_name,password:u.password,
+        role:u.role,permissions:u.permissions,is_active:u.is_active})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(d.reason||'Не удалось создать пользователя'); return; }
+    toast('Пользователь создан'); location.hash='#/users/'+d.user.id; return;
+  }
+  const r=await fetch('/admin/users/'+u.id,{method:'PUT',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({display_name:u.display_name,role:u.role,permissions:u.permissions,is_active:u.is_active})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok){ toast(d.reason||'Не удалось сохранить'); return; }
+  toast('Сохранено'); viewUserEdit(u.id);
+}
+async function resetUserPassword(){
+  const pwd=($('ufNewPass')&&$('ufNewPass').value)||'';
+  if(!pwd){ toast('Введите новый пароль'); return; }
+  const r=await fetch('/admin/users/'+userDraft.id+'/password',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({password:pwd})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok){ toast(d.reason||'Не удалось сменить пароль'); return; }
+  toast('Пароль обновлён'); $('ufNewPass').value='';
+}
+async function toggleUserActive(){
+  userDraft.is_active=!userDraft.is_active;
+  await saveUser();
+}
+async function deleteUser(){
+  if(!confirm('Удалить пользователя '+ (userDraft.display_name||userDraft.username) +'? Это действие нельзя отменить.')) return;
+  const r=await fetch('/admin/users/'+userDraft.id+'/delete',{method:'POST'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok){ toast(d.reason||'Не удалось удалить'); return; }
+  toast('Пользователь удалён'); location.hash='#/users';
+}
+
 /* Router */
-const ROUTES={overview:viewOverview,leads:viewLeads,services:viewServices,report:viewReport,analytics:viewAnalytics,feeds:viewFeeds,emails:viewEmails,templates:viewTemplates,wheel:viewWheel,settings:viewSettings,integration:viewIntegration};
+const ROUTES={overview:viewOverview,leads:viewLeads,services:viewServices,report:viewReport,analytics:viewAnalytics,feeds:viewFeeds,emails:viewEmails,templates:viewTemplates,wheel:viewWheel,settings:viewSettings,integration:viewIntegration,users:viewUsers};
+function routePerm(h){
+  if(h.startsWith('email/')) return 'emails';
+  if(h.startsWith('lead/')) return 'leads';
+  if(h.startsWith('service/')) return 'services';
+  if(h.startsWith('templates')) return 'templates';
+  if(h.startsWith('users')) return 'users';
+  return NAV_PERM[h]||h;
+}
 async function route(){
   const h=(location.hash||'#/overview').slice(2);
-  markActive(h.startsWith('email/')?'emails':h.startsWith('lead/')?'leads':h.startsWith('service/')?'services':h.startsWith('templates')?'templates':h);
+  markActive(h.startsWith('email/')?'emails':h.startsWith('lead/')?'leads':h.startsWith('service/')?'services':h.startsWith('templates')?'templates':h.startsWith('users')?'users':h);
   try {
+    const need=routePerm(h);
+    if(need && NAV_PERM[need] && !can(need)){
+      setTitle('Нет доступа','этот раздел закрыт для вашей роли');
+      $('view').innerHTML=`<section><div class="card empty">Недостаточно прав для раздела «${esc((NAV.find(n=>n.id===need)||{}).t||need)}».<br>Попросите администратора выдать доступ.</div></section>`;
+      return;
+    }
+    if(h==='users/new') return await viewUserNew();
+    if(h.startsWith('users/')) return await viewUserEdit(h.split('/')[1]);
     if(h.startsWith('service/')) return await viewService(h.split('/')[1]);
     if(h.startsWith('lead/')) return await viewLead(decodeURIComponent(h.slice(5)));
     if(h.startsWith('email/')) return await viewEmail(h.split('/')[1]);
@@ -2846,14 +3133,29 @@ _aside.addEventListener('touchend',e=>{ if(!document.body.classList.contains('na
   if(dx<-45 && Math.abs(dx)>Math.abs(dy)) closeDrawer(); },{passive:true});
 applyNav();
 applyTheme(localStorage.theme||null);
-buildNav();
-route();
+async function boot(){
+  try{
+    me=await j('/admin/me');
+    if(!me.roles){ const meta=await j('/admin/users/meta').catch(()=>null); if(meta){ me.roles=meta.roles; me.permissions=meta.permissions; } }
+  }catch(e){
+    if((e&&e.message)==='unauthorized') return;
+    me={user:{username:'admin',display_name:'Администратор',role:'admin',role_label:'Администратор',permissions:[]}};
+  }
+  renderWho();
+  buildNav();
+  const h=(location.hash||'#/overview').slice(2);
+  if(!h || h==='overview'){
+    if(!can('overview')) location.hash='#/'+firstAllowed();
+  }
+  route();
+}
+boot();
 setInterval(()=>{ const h=(location.hash||'#/overview').slice(2); if(h==='overview'||h==='analytics')route(); }, 20000);
 // Индикатор связи живёт на всех экранах: тихий опрос (без полосы загрузки) раз в минуту,
 // только когда вкладка админки открыта — иначе фоновые вкладки молотили бы запросы зря.
 setInterval(()=>{
   if(document.visibilityState!=='visible') return;
-  fetch('/admin/integration').then(r=>r.ok?r.json():null).then(d=>{ if(d){ cache.integration=d; renderConn(); } })
+  fetch('/admin/conn').then(r=>r.ok?r.json():null).then(d=>{ if(d){ cache.conn=d; cache.integration={...(cache.integration||{}),...d}; renderConn(); } })
     .catch(()=>{});
 }, 60000);
 </script>
