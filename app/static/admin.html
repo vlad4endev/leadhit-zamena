@@ -316,7 +316,8 @@ select.inp{width:auto;font-family:var(--sans)}
   .view{padding:18px 16px}
   .updated{display:none}
   .conn span:last-child{display:none} .conn{padding:7px}   /* на узком экране — только точка */
-  .crumb h1{font-size:15.5px}
+  .crumb h1{font-size:15.5px;white-space:nowrap}
+  .crumb small{display:none}
   section+section{margin-top:24px}
   .card{padding:16px}
   .statbar{gap:20px 24px;padding:14px 16px}
@@ -436,6 +437,48 @@ select.inp{width:auto;font-family:var(--sans)}
 .scen-intro{border:0;background:var(--accent-weak);margin-bottom:16px}
 .scen-intro b{color:var(--text)}
 .scen-side{display:flex;align-items:center;gap:16px;flex:0 0 auto}
+/* Рабочий стол: сначала статус, потом три цифры и три рассылки */
+.ov-status{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r);
+  padding:16px 18px;background:var(--surface);box-shadow:var(--shadow)}
+.ov-status .dot{width:12px;height:12px;border-radius:50%;margin-top:5px;flex:none;background:var(--ok)}
+.ov-status.warn .dot{background:var(--warn)} .ov-status.bad .dot{background:var(--alert)}
+.ov-status .h{font-weight:700;font-size:16px;letter-spacing:-.01em}
+.ov-status .s{color:var(--muted);font-size:13px;margin-top:3px}
+.ov-issues{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.ov-issues a,.ov-issues span.iss{color:var(--text);text-decoration:none;font-size:13.5px;font-weight:550}
+.ov-issues a:hover{color:var(--accent)}
+.ov-issues small{display:block;color:var(--muted);font-weight:450;font-size:12.5px;margin-top:1px}
+.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.ov-kpi{display:block;text-decoration:none;color:inherit;background:var(--surface);border:1px solid var(--glass-border);
+  border-radius:var(--r);box-shadow:var(--shadow);padding:18px 20px}
+a.ov-kpi:hover{border-color:var(--accent);box-shadow:var(--shadow-lg)}
+.ov-kpi .l{color:var(--muted);font-size:12.5px;font-weight:600}
+.ov-kpi .n{font-family:var(--mono);font-size:28px;font-weight:700;letter-spacing:-.03em;margin:6px 0 2px}
+.ov-kpi .s{color:var(--muted);font-size:12.5px}
+.ov-svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.ov-svc{display:flex;flex-direction:column;gap:10px;text-decoration:none;color:inherit;background:var(--surface);
+  border:1px solid var(--glass-border);border-radius:var(--r);box-shadow:var(--shadow);padding:18px 18px 16px;min-height:168px}
+a.ov-svc:hover{border-color:var(--accent);box-shadow:var(--shadow-lg)}
+.ov-svc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.ov-svc-name{font-weight:700;font-size:15.5px;letter-spacing:-.01em}
+.ov-svc-what{color:var(--muted);font-size:13px;line-height:1.4;flex:1}
+.ov-svc-meta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12.5px}
+.ov-svc-meta b{color:var(--text);font-weight:650;font-family:var(--mono)}
+.ov-note{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);font-size:13.5px}
+.ov-mails{display:flex;flex-direction:column}
+.ov-mail{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);
+  text-decoration:none;color:inherit}
+.ov-mail:last-child{border-bottom:none}
+.ov-mail:hover{background:var(--surface-2)}
+.ov-mail .grow{flex:1;min-width:0}
+.ov-mail .subj{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-mail .meta{color:var(--muted);font-size:12.5px;margin-top:2px}
+.ov-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 2px 14px}
+.ov-head h2{font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0}
+.ov-head a{font-size:13px;font-weight:600;color:var(--accent);text-decoration:none}
+.ov-head a:hover{text-decoration:underline}
+@media (max-width:640px){.ov-kpi .n{font-size:24px}.ov-status{padding:14px}}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
 @media (max-width:560px){.grid2{grid-template-columns:1fr}.scen{flex-direction:column;align-items:stretch}.scen-side{justify-content:space-between}}
 /* Конструктор сценария — условия */
@@ -740,41 +783,110 @@ function renderConn(){
 function freshInfo(iso){ if(!iso)return{t:'—',stale:true};
   const d=new Date(iso),h=(Date.now()-d)/36e5;
   return{t:d.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),stale:h>24}; }
-function feedTiles(f){
-  const p=freshInfo(f.products.last_updated),t=freshInfo(f.top5.last_updated),o=freshInfo(f.orders.last_order);
-  return `<div class="grid tiles">
-    <div class="tile"><div class="l">Каталог</div><div class="n">${num(f.products.count)}</div><div class="s ${p.stale?'stale':''}">обновлён ${esc(p.t)}</div></div>
-    <div class="tile"><div class="l">Топ-5 категорий</div><div class="n">${num(f.top5.categories)}</div><div class="s ${t.stale?'stale':''}">обновлён ${esc(t.t)}</div></div>
-    <div class="tile"><div class="l">Заказы</div><div class="n">${num(f.orders.count)}</div><div class="s">последний ${esc(o.t)}</div></div>
-    <div class="tile"><div class="l">Подписчики</div><div class="n">${num(f.subscribers)}</div><div class="s">в базе</div></div></div>`;
+const MAIL_STATUS={queued:'в очереди',sent:'отправлено',delivered:'доставлено',opened:'открыто',
+  clicked:'перешли',bounced:'не доставлено',unsubscribed:'отписка',failed:'ошибка'};
+const SVC_ORDER=['best_offer','cart','postsale'];
+function mailStatus(st){ return MAIL_STATUS[st]||st||'—'; }
+function ruPlural(n, one, few, many){
+  const n10=n%10, n100=n%100;
+  if(n10===1 && n100!==11) return one;
+  if(n10>=2 && n10<=4 && (n100<12 || n100>14)) return few;
+  return many;
+}
+function ovLink(href, perm, inner, cls){
+  if(perm && !can(perm)) return `<div class="${cls}">${inner}</div>`;
+  return `<a class="${cls}" href="${href}">${inner}</a>`;
+}
+function overviewIssues(config, feeds, queue){
+  const issues=[];
+  const conn=connState(cache.integration);
+  if(conn.level==='' || conn.level==='down')
+    issues.push({href:'#/integration', perm:'integration', title:conn.title, text:conn.text, bad:true});
+  if(feeds){
+    const products=feeds.products||{}, top5=feeds.top5||{};
+    if(!products.count)
+      issues.push({href:'#/feeds', perm:'feeds', title:'Каталог пуст', text:'Без товаров письма не из чего собрать.', bad:true});
+    else if(freshInfo(products.last_updated).stale)
+      issues.push({href:'#/feeds', perm:'feeds', title:'Каталог давно не обновлялся', text:'Последнее обновление: '+freshInfo(products.last_updated).t+'.', bad:false});
+    if(!top5.categories)
+      issues.push({href:'#/feeds', perm:'feeds', title:'Нет товарных рекомендаций', text:'Для Best Offer и постпродажи нужен топ-5 по категориям.', bad:true});
+    else if(freshInfo(top5.last_updated).stale)
+      issues.push({href:'#/feeds', perm:'feeds', title:'Рекомендации устарели', text:'Топ-5 обновлялся '+freshInfo(top5.last_updated).t+'.', bad:false});
+    if(!feeds.subscribers)
+      issues.push({href:'#/leads', perm:'leads', title:'В базе нет клиентов', text:'Пока некому отправлять письма.', bad:true});
+  }
+  (config||[]).filter(s=>!s.enabled).forEach(s=>{
+    issues.push({href:'#/service/'+s.service, perm:'services', title:(SVC[s.service]?.ru||s.service)+' выключена',
+      text:'Письма этого сценария сейчас не уходят.', bad:false});
+  });
+  const failed=(queue.by_service||[]).reduce((a,r)=>a+(+r.failed||0),0);
+  if(failed)
+    issues.push({href:'#/emails', perm:'emails', title:'Есть письма с ошибкой отправки', text:num(failed)+' в очереди со статусом ошибки.', bad:true});
+  return issues;
 }
 
 /* Views */
 function setTitle(t,s){ $('title').textContent=t; $('subtitle').textContent=s||''; }
 
 async function viewOverview(){
-  setTitle('Рабочий стол','сводка по всем сервисам');
+  setTitle('Рабочий стол','что происходит с рассылками');
   await loadCore();
-  const {config,kpi,feeds}=cache;
-  const on=config.filter(s=>s.enabled).length;
-  const totSent=Object.values(kpi).reduce((a,d)=>a+(+d.metrics.sent||0),0);
-  const revenue=Object.values(kpi).reduce((a,d)=>a+(+d.metrics.revenue||0),0);
-  const [logs,q]=await Promise.all([j('/admin/logs?limit=8'),j('/admin/queue')]);
-  const qrows=q.by_service.map(r=>`<tr><td>${esc(SVC[r.service]?.ru||r.service)}</td>
-    <td class="mono">${num(r.scheduled)}</td><td class="mono">${num(r.queued)}</td>
-    <td class="mono">${num(r.sent)}</td><td class="mono">${num(r.cancelled)}</td></tr>`).join('');
+  const config=cache.config||[], kpi=cache.kpi||{}, feeds=cache.feeds||null;
+  let logs=[], q={by_service:[], pending_total:0};
+  try{ [logs,q]=await Promise.all([j('/admin/logs?limit=6'), j('/admin/queue')]); }
+  catch(e){ /* стол всё равно собираем из уже загруженной сводки */ }
+  logs=logs.slice().sort((a,b)=>new Date(b.sent_at||0)-new Date(a.sent_at||0));
+  const totSent=Object.values(kpi).reduce((a,d)=>a+(+(d.metrics&&d.metrics.sent)||0),0);
+  const revenue=Object.values(kpi).reduce((a,d)=>a+(+(d.metrics&&d.metrics.revenue)||0),0);
+  const issues=overviewIssues(config, feeds, q);
+  const bad=issues.some(i=>i.bad);
+  const conn=connState(cache.integration);
+  const statusCls=issues.length?(bad?'bad':'warn'):'';
+  const statusTitle=issues.length?(bad?'Нужно проверить':'Есть замечания'):'Всё работает';
+  const statusText=issues.length
+    ? 'Сначала эти пункты — остальное можно не трогать.'
+    : (conn.level==='live'?'Сайт на связи, каталог свежий, рассылки включены.':'Рассылки включены, каталог на месте. '+conn.title+'.');
+  const issueList=issues.length?`<ul class="ov-issues">${issues.map(i=>{
+    const body=`${esc(i.title)}<small>${esc(i.text)}</small>`;
+    return `<li>${i.perm&&can(i.perm)?`<a href="${i.href}">${body}</a>`:`<span class="iss">${body}</span>`}</li>`;
+  }).join('')}</ul>`:'';
+  const kpis=`<div class="ov-kpis">
+    ${ovLink('#/analytics','analytics',`<div class="l">Писем ушло</div><div class="n">${num(totSent)}</div><div class="s">за всё время</div>`,'ov-kpi')}
+    ${ovLink('#/report','report',`<div class="l">Доход с писем</div><div class="n">${rub(revenue)}</div><div class="s">заказы после клика</div>`,'ov-kpi')}
+    ${ovLink('#/leads','leads',`<div class="l">Клиентов в базе</div><div class="n">${num((feeds&&feeds.subscribers)||0)}</div><div class="s">письма уходят тем, кто согласился</div>`,'ov-kpi')}
+  </div>`;
+  const bySvc={}; config.forEach(s=>{ bySvc[s.service]=s; });
+  const pendingBy={}; (q.by_service||[]).forEach(r=>{ pendingBy[r.service]=(+r.scheduled||0)+(+r.queued||0); });
+  const cards=SVC_ORDER.map(id=>{
+    const s=bySvc[id]||{service:id,enabled:false};
+    const sent=(kpi[id]&&kpi[id].metrics&&kpi[id].metrics.sent)||0;
+    const last=s.last_sent_at?logDate(s.last_sent_at):'ещё не было';
+    const wait=pendingBy[id]||0;
+    const inner=`<div class="ov-svc-top"><div class="ov-svc-name">${esc(SVC[id].ru)}</div>
+        <span class="scen-status ${s.enabled?'on':'off'}">${s.enabled?'Работает':'Выключена'}</span></div>
+      <div class="ov-svc-what">${esc(SCEN_WHAT[id])}</div>
+      <div class="ov-svc-meta"><span>Ушло <b>${num(sent)}</b></span><span>${wait?('в очереди '+num(wait)+' · '):''}последнее: ${esc(last)}</span></div>`;
+    return ovLink('#/service/'+id,'services', inner, 'ov-svc');
+  }).join('');
+  const pending=+q.pending_total||0;
+  const queueNote=pending?`<div class="ov-note"><span>Сейчас ждут отправки: <b>${num(pending)}</b> ${ruPlural(pending,'письмо','письма','писем')}.</span>
+      ${can('services')?'<a href="#/services" style="color:var(--accent);font-weight:600;text-decoration:none">К рассылкам</a>':''}</div>`:'';
+  const mailRows=logs.length?logs.map(e=>{
+    const href=can('emails')?('#/email/'+e.id):(can('leads')?('#/lead/'+encodeURIComponent(e.user_id)):'');
+    const inner=`<div class="grow"><div class="subj">${esc(e.subject||'Без темы')}</div>
+      <div class="meta">${esc(SVC[e.service]?.ru||e.service)} · ${esc(logDate(e.sent_at))}</div></div>
+      <span class="pill ${esc(e.status)}">${esc(mailStatus(e.status))}</span>`;
+    return href?`<a class="ov-mail" href="${href}">${inner}</a>`:`<div class="ov-mail">${inner}</div>`;
+  }).join(''):'<div class="empty">Писем пока нет. Когда рассылка отправит первое — оно появится здесь.</div>';
   $('view').innerHTML=`
-    <section><div class="grid tiles">
-      <div class="tile"><div class="l">Активные сервисы</div><div class="n">${on}/${config.length}</div><div class="s">из ${config.length} сценариев</div></div>
-      <div class="tile"><div class="l">Отправлено писем</div><div class="n">${num(totSent)}</div><div class="s">за всё время</div></div>
-      <div class="tile"><div class="l">Привязанный доход</div><div class="n">${rub(revenue)}</div><div class="s">атрибуция кликов</div></div>
-      <div class="tile"><div class="l">В очереди</div><div class="n">${num(q.pending_total)}</div><div class="s">ждут отправки</div></div>
-    </div></section>
-    <section><div class="eyebrow"><h2>Актуальность фидов</h2><span class="rule"></span></div>${feedTiles(feeds)}</section>
-    <section><div class="eyebrow"><h2>Очередь отправки</h2><span class="rule"></span></div>
-      <div class="tablewrap"><table><thead><tr><th>Сервис</th><th>Ждёт</th><th>В очереди</th><th>Отправлено</th><th>Отменено</th></tr></thead>
-      <tbody>${qrows||'<tr><td colspan=5 class="empty">Очередь пуста.</td></tr>'}</tbody></table></div></section>
-    <section><div class="eyebrow"><h2>Последние письма</h2><span class="rule"></span></div>${logsTable(logs)}</section>`;
+    <section><div class="ov-status ${statusCls}"><span class="dot"></span><div>
+      <div class="h">${esc(statusTitle)}</div><div class="s">${esc(statusText)}</div>${issueList}</div></div></section>
+    <section>${kpis}</section>
+    <section><div class="ov-head"><h2>Рассылки</h2>${can('services')?'<a href="#/services">Все настройки</a>':''}</div>
+      <div class="ov-svcs">${cards}</div>
+      ${queueNote?`<div style="margin-top:14px">${queueNote}</div>`:''}</section>
+    <section><div class="ov-head"><h2>Последние письма</h2>${can('emails')?'<a href="#/emails">Весь журнал</a>':''}</div>
+      <div class="tablewrap ov-mails">${mailRows}</div></section>`;
 }
 
 const dt = iso => iso ? new Date(iso).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '—';
