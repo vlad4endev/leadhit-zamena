@@ -16,11 +16,21 @@ cp .env.example .env                   # заполнить секреты (см
   В `.env` обязателен `MAILER_HOST_IP` — IP моста `br-*` (`ip -br a | grep '^br-'`,
   обычно `172.18.0.1`). SMTP: `SMTP_*` или админка **Настройки → Почта**
   (порт **465** = SSL). Без SMTP — dev-лог. См. [MAIL_DNS.md](MAIL_DNS.md).
+- `MAILER_HOST_PORT=18080` — порт mailer на хосте. Слушает только `MAILER_HOST_IP`,
+  не `0.0.0.0`. **Не 8080:** на общем сервере порты 8000–8090 заняты соседними
+  проектами. `iptables DROP` на 8080 их глушит — так делать нельзя.
+- `API_HOST_PORT`: на общем сервере оставьте **8001** (8000 занят соседом).
+  На выделенном хосте можно 8000.
 - `MAILER_SERVICE_TOKEN` — общий секрет app↔mailer (compose прокинет его как `API_TOKEN`).
-- Снаружи закройте порт 8080 на eth0; с docker-моста разрешите
-  (`ufw allow from 172.18.0.0/16 to any port 8080`).
 
-`DATABASE_URL` задаёт compose. `MAILER_SERVICE_URL` = `http://host.docker.internal:8080`.
+`DATABASE_URL` задаёт compose. `MAILER_SERVICE_URL` = `http://host.docker.internal:${MAILER_HOST_PORT}`.
+
+Если почтовый контур уже поднимали со старым compose (mailer на `0.0.0.0:8080`
+и/или `iptables DROP` на 8080) и соседний проект перестал открываться:
+
+```bash
+sudo bash deploy/restore-neighbor.sh
+```
 
 ## 2. TLS-сертификат (на хосте, один раз)
 nginx-контейнер монтирует серты с хоста (`/etc/letsencrypt`). Выпуск — хостовым certbot:
@@ -147,9 +157,10 @@ NPM закэшировал ошибку: у прокси-хоста включё
 - **Client IP**: под Docker nginx видит IP docker-шлюза, не клиента. Поэтому admin/feeds закрыты
   на уровне маршрутизации (не отдаются наружу), а вебхук ESP аутентифицируется в приложении.
 - **Почта стабильно (чеклист)**: mailer на **host-network**; api/workers →
-  `http://host.docker.internal:8080`; `MAILER_HOST_IP` = IP `br-*` (не docker0);
-  ufw: allow с `172.16.0.0/12` на 8080; eth0:8080 закрыт снаружи; `API_HOST_PORT`
-  совпадает с `CALLBACK_URL`. Одна строка `MAILER_HOST_IP` в `.env`.
+  `http://host.docker.internal:${MAILER_HOST_PORT}` (по умолчанию 18080);
+  слушает только `MAILER_HOST_IP` (IP `br-*`, не docker0 и не 0.0.0.0);
+  `API_HOST_PORT` совпадает с `CALLBACK_URL`. Одна строка `MAILER_HOST_IP` в `.env`.
+  Порт 8080 и 80/443 на общем хосте не занимать: их держат соседние проекты и NPM.
 
   ```bash
   bash deploy/check-mail.sh                 # единая проверка контура
@@ -159,18 +170,18 @@ NPM закэшировал ошибку: у прокси-хоста включё
 
   ```bash
   ip -br a | grep '^br-'                    # → 172.18.0.1
-  # одна строка MAILER_HOST_IP в .env
-  ufw allow from 172.16.0.0/12 to any port 8080 proto tcp
-  iptables -C INPUT -i eth0 -p tcp --dport 8080 -j DROP 2>/dev/null || \
-    iptables -I INPUT -i eth0 -p tcp --dport 8080 -j DROP
-  docker compose up -d --build --force-recreate api workers mailer
+  # одна строка MAILER_HOST_IP в .env, MAILER_HOST_PORT=18080
+  # ufw, только если он включён и режет мост. Порт — mailer, не 8080 соседа:
+  # ufw allow from 172.16.0.0/12 to any port 18080 proto tcp
+  docker compose up -d --force-recreate api workers mailer
   bash deploy/check-mail.sh
   ```
 
   Типичные симптомы → причина:
   - `Network is unreachable` / SMTP timeout из mailer → не host-network (старый compose/ветка)
-  - `Temporary failure in name resolution` / `http://mailer:8080` → нужен host.docker.internal
-  - api `Connection refused` на :8080 → ufw или неверный `MAILER_HOST_IP`
+  - `Temporary failure in name resolution` / `http://mailer:8080` → нужен host.docker.internal и `MAILER_HOST_PORT`
+  - api `Connection refused` на порту mailer → неверный `MAILER_HOST_IP` или mailer ещё на 8080
+  - соседний сайт/сервис на 8080 не открывается → снять DROP и увести mailer: `sudo bash deploy/restore-neighbor.sh`
   - `[callback-fail] Connection refused` → api не на `127.0.0.1:$API_HOST_PORT`
   - SMTP `535` → новый пароль приложения Яндекса (не обычный пароль ящика)
 

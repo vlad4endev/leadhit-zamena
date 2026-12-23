@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
             if host == "mailer":
                 print("[startup] WARN: MAILER_SERVICE_URL указывает на hostname «mailer» — "
                       "при network_mode:host mailer так не резолвится. "
-                      "Нужен http://host.docker.internal:8080 + MAILER_HOST_IP. "
+                      "Нужен http://host.docker.internal:<MAILER_HOST_PORT> + MAILER_HOST_IP. "
                       "См. deploy/check-mail.sh")
             else:
                 try:

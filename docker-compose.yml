@@ -4,6 +4,8 @@
 # Mailer на network_mode: host: на многих VPS Docker bridge не ходит в SMTP
 # (OSError 101 / timeout). api/workers достучатся через host.docker.internal
 # (MAILER_HOST_IP = IP compose-моста br-*, обычно 172.18.0.1).
+# Слушает только этот IP и порт MAILER_HOST_PORT (по умолчанию 18080), не 0.0.0.0:8080.
+# На общем хосте 8000–8090 заняты соседними проектами; DROP на 8080 их глушит.
 
 services:
   db:
@@ -35,10 +37,10 @@ services:
       - "host.docker.internal:${MAILER_HOST_IP:-host-gateway}"
     environment:
       DATABASE_URL: postgresql://grosterhit:${POSTGRES_PASSWORD}@db:5432/grosterhit
-      # mailer на host-network — не имя сервиса «mailer».
-      MAILER_SERVICE_URL: http://host.docker.internal:8080
+      # mailer на host-network — не имя сервиса «mailer». Порт = MAILER_HOST_PORT.
+      MAILER_SERVICE_URL: http://host.docker.internal:${MAILER_HOST_PORT:-18080}
     # Порт только на loopback хоста: наружу — через nginx; admin/feeds — по SSH-туннелю.
-    # Хостовый порт настраивается (API_HOST_PORT) — на случай, если 8000 занят (напр. Portainer).
+    # Хостовый порт — API_HOST_PORT. На общем сервере 8000 занят соседом, в .env держите 8001.
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     depends_on:
@@ -62,7 +64,7 @@ services:
       - "host.docker.internal:${MAILER_HOST_IP:-host-gateway}"
     environment:
       DATABASE_URL: postgresql://grosterhit:${POSTGRES_PASSWORD}@db:5432/grosterhit
-      MAILER_SERVICE_URL: http://host.docker.internal:8080
+      MAILER_SERVICE_URL: http://host.docker.internal:${MAILER_HOST_PORT:-18080}
     depends_on:
       db:
         condition: service_healthy
@@ -78,16 +80,26 @@ services:
       API_TOKEN: ${MAILER_SERVICE_TOKEN:-}
       # api слушает 127.0.0.1:${API_HOST_PORT} на хосте.
       CALLBACK_URL: http://127.0.0.1:${API_HOST_PORT:-8000}/esp/webhook
+      # Только IP моста, не 0.0.0.0: иначе порт занимается на всех интерфейсах,
+      # включая тот, где его уже слушает соседний проект.
+      MAILER_BIND_IP: ${MAILER_HOST_IP:-127.0.0.1}
+      MAILER_HOST_PORT: ${MAILER_HOST_PORT:-18080}
     volumes:
       - mailer_data:/data
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    command:
+      - sh
+      - -c
+      - exec uvicorn app.main:app --host "$$MAILER_BIND_IP" --port "$$MAILER_HOST_PORT"
     depends_on:
       api:
         condition: service_healthy
-    # host-network: healthcheck стучит в loopback хоста.
+    # host-network: healthcheck стучит в адрес, на котором реально слушает mailer.
     healthcheck:
-      test: ["CMD", "python", "-c",
-             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      test:
+        - CMD
+        - python
+        - -c
+        - import os, urllib.request; h=os.environ["MAILER_BIND_IP"]; p=os.environ["MAILER_HOST_PORT"]; urllib.request.urlopen(f"http://{h}:{p}/health", timeout=3)
       interval: 15s
       timeout: 5s
       retries: 5

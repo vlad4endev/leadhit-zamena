@@ -24,10 +24,15 @@ else
   bad "docker-compose.yml без network_mode: host — подтяните ветку sendmail / обновите код"
 fi
 
-if grep -q 'host.docker.internal:8080' docker-compose.yml; then
-  ok "compose MAILER_SERVICE_URL → host.docker.internal:8080"
+if grep -q 'host.docker.internal:${MAILER_HOST_PORT:-18080}' docker-compose.yml; then
+  ok "compose MAILER_SERVICE_URL → host.docker.internal:\${MAILER_HOST_PORT:-18080}"
 else
-  bad "compose всё ещё шлёт на http://mailer:8080"
+  bad "compose всё ещё шлёт на фиксированный :8080 или http://mailer:8080"
+fi
+if grep -n '0.0.0.0' docker-compose.yml | grep -vE '^[0-9]+:[[:space:]]*#' | grep -q .; then
+  bad "docker-compose.yml слушает 0.0.0.0 — на общем хосте это забирает порт у соседа"
+else
+  ok "compose не слушает 0.0.0.0"
 fi
 
 # 2) .env: MAILER_HOST_IP
@@ -55,6 +60,17 @@ fi
 api_port=$(grep '^API_HOST_PORT=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
 api_port=${api_port:-8000}
 ok "API_HOST_PORT=$api_port"
+if [[ "$api_port" == "8000" ]]; then
+  warn "API_HOST_PORT=8000 — на общем сервере этот порт у соседа (GrosterHit там на 8001)"
+fi
+
+mail_port=$(grep '^MAILER_HOST_PORT=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
+mail_port=${mail_port:-18080}
+if [[ "$mail_port" == "8080" ]]; then
+  bad "MAILER_HOST_PORT=8080 пересекается с соседним проектом. sudo bash deploy/restore-neighbor.sh"
+else
+  ok "MAILER_HOST_PORT=$mail_port"
+fi
 
 # 3) контейнеры
 mailer_id=$(docker compose ps -q mailer 2>/dev/null || true)
@@ -73,12 +89,13 @@ fi
 # 4) env внутри контейнеров
 if [[ -n "$api_id" ]]; then
   url=$(docker compose exec -T api sh -c 'echo -n "$MAILER_SERVICE_URL"' 2>/dev/null || true)
-  if [[ "$url" == "http://host.docker.internal:8080" ]]; then
+  expect_url="http://host.docker.internal:${mail_port}"
+  if [[ "$url" == "$expect_url" ]]; then
     ok "api MAILER_SERVICE_URL=$url"
-  elif [[ "$url" == *"mailer"* ]]; then
-    bad "api MAILER_SERVICE_URL=$url — нужен http://host.docker.internal:8080 (--force-recreate api workers)"
+  elif [[ "$url" == *"mailer"* || "$url" == *":8080" ]]; then
+    bad "api MAILER_SERVICE_URL=$url — нужен $expect_url (--force-recreate api workers mailer)"
   else
-    bad "api MAILER_SERVICE_URL='$url'"
+    bad "api MAILER_SERVICE_URL='$url' (ожидали $expect_url)"
   fi
   hdi=$(docker compose exec -T api getent hosts host.docker.internal 2>/dev/null | awk '{print $1}' || true)
   if [[ -n "$hdi" ]]; then
@@ -119,15 +136,18 @@ else
   bad "api не отвечает на 127.0.0.1:$api_port — callback из mailer получит Connection refused"
 fi
 
-echo "… ждём mailer :8080 (до 45с)"
-if wait_curl "http://127.0.0.1:8080/health" 45; then
-  ok "mailer health на 127.0.0.1:8080"
+mail_url="http://${host_ip:-127.0.0.1}:${mail_port}"
+echo "… ждём mailer ${mail_url} (до 45с)"
+if [[ -z "${host_ip:-}" ]]; then
+  bad "нет MAILER_HOST_IP — mailer некуда биндить, кроме loopback"
+elif wait_curl "${mail_url}/health" 45; then
+  ok "mailer health на ${host_ip}:${mail_port}"
 else
-  bad "mailer не отвечает на 127.0.0.1:8080"
+  bad "mailer не отвечает на ${host_ip}:${mail_port}"
   echo "----- docker compose ps mailer -----"
   docker compose ps mailer 2>/dev/null || true
-  echo "----- ss :8080 -----"
-  ss -tlnp 2>/dev/null | grep 8080 || echo "(ничего не слушает 8080)"
+  echo "----- ss :${mail_port} -----"
+  ss -tlnp 2>/dev/null | grep "${mail_port}" || echo "(ничего не слушает ${mail_port})"
   echo "----- mailer logs (tail 40) -----"
   docker compose logs --tail=40 mailer 2>/dev/null || true
 fi
@@ -135,18 +155,17 @@ fi
 # 6) api → mailer
 if [[ -n "$api_id" ]]; then
   if docker compose exec -T api python -c \
-    "import urllib.request; urllib.request.urlopen('http://host.docker.internal:8080/health', timeout=5).read()" \
+    'import os,urllib.request; u=os.environ["MAILER_SERVICE_URL"].rstrip("/"); urllib.request.urlopen(u+"/health", timeout=5).read()' \
     >/dev/null 2>&1; then
-    ok "api → host.docker.internal:8080/health"
+    ok "api → ${expect_url}/health"
   else
-    # повтор после короткой паузы (гонка со стартом)
     sleep 2
     if docker compose exec -T api python -c \
-      "import urllib.request; urllib.request.urlopen('http://host.docker.internal:8080/health', timeout=5).read()" \
+      'import os,urllib.request; u=os.environ["MAILER_SERVICE_URL"].rstrip("/"); urllib.request.urlopen(u+"/health", timeout=5).read()' \
       >/dev/null 2>&1; then
-      ok "api → host.docker.internal:8080/health (после ожидания)"
+      ok "api → ${expect_url}/health (после ожидания)"
     else
-      bad "api не достучался до mailer (ufw: allow from 172.16.0.0/12 to 8080; MAILER_HOST_IP=IP br-*)"
+      bad "api не достучался до mailer (MAILER_HOST_IP=IP br-*, MAILER_HOST_PORT=${mail_port})"
     fi
   fi
 fi
@@ -163,7 +182,7 @@ if [[ -n "$mailer_id" ]]; then
 fi
 
 # 8) deep diagnostics (если токен не обязателен / пуст)
-if curl -sf -m 8 "http://127.0.0.1:8080/v1/diagnostics" >/tmp/gh-mail-diag.json 2>/dev/null; then
+if curl -sf -m 8 "${mail_url}/v1/diagnostics" >/tmp/gh-mail-diag.json 2>/dev/null; then
   ok "GET /v1/diagnostics"
   python3 -c "
 import json
@@ -177,12 +196,21 @@ else
   warn "/v1/diagnostics недоступен без токена или mailer старый — после деплоя появится"
 fi
 
-# 9) ufw hint
-if command -v ufw >/dev/null 2>&1; then
-  if ufw status 2>/dev/null | grep -q '8080'; then
-    ok "ufw: есть правило на 8080"
+# 9) чужой порт 8080 не должен быть закрыт нашим DROP
+if command -v iptables >/dev/null 2>&1; then
+  if iptables -S INPUT >/tmp/gh-ipt-input.txt 2>/dev/null; then
+    if grep -E -- '--dport 8080 .*-j DROP' /tmp/gh-ipt-input.txt >/dev/null; then
+      bad "iptables DROP на 8080 глушит соседний проект. sudo bash deploy/restore-neighbor.sh"
+    else
+      ok "iptables: DROP на 8080 нет"
+    fi
   else
-    warn "ufw: нет явного allow на 8080 с docker-моста — при Connection refused: ufw allow from 172.16.0.0/12 to any port 8080"
+    warn "iptables -S INPUT недоступен без root — DROP на 8080 не проверен"
+  fi
+fi
+if command -v ufw >/dev/null 2>&1; then
+  if ufw status 2>/dev/null | grep -E '8080' | grep -qi 'DENY\|REJECT'; then
+    bad "ufw закрывает 8080 — это порт соседа, не mailer"
   fi
 fi
 
@@ -193,9 +221,6 @@ if [[ "$fail" -eq 0 ]]; then
 fi
 echo "=== FAILURES: $fail ==="
 echo "Типовой ремонт:"
-echo "  git fetch && git checkout cursor/sendmail-mail-transport-f71b && git pull"
-echo "  BR=\$(ip -br a | awk '/^br-/{print \$3}' | head -1 | cut -d/ -f1)"
-echo "  grep -q MAILER_HOST_IP .env && sed -i \"s/^MAILER_HOST_IP=.*/MAILER_HOST_IP=\$BR/\" .env || echo MAILER_HOST_IP=\$BR >> .env"
-echo "  ufw allow from 172.16.0.0/12 to any port 8080 proto tcp"
-echo "  docker compose up -d --build --force-recreate api workers mailer"
+echo "  sudo bash deploy/restore-neighbor.sh"
+echo "  bash deploy/check-mail.sh"
 exit 1
