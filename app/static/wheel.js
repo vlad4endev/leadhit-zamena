@@ -47,8 +47,17 @@
     return ((i % n) + n) % n;
   }
 
+  // Админский рубильник: колесо выключено только при явном enabled:false.
+  // Нет поля / нет конфига — считаем включённым, чтобы старый кэш не гасил виджет.
+  function wheelOff(cfg) {
+    return !!(cfg && cfg.enabled === false);
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { pickWeighted: pickWeighted, targetRotation: targetRotation, sectorAtPointer: sectorAtPointer };
+    module.exports = {
+      pickWeighted: pickWeighted, targetRotation: targetRotation,
+      sectorAtPointer: sectorAtPointer, wheelOff: wheelOff,
+    };
     return; // под node дальше не идём — браузерной обвязке нужен document
   }
 
@@ -540,10 +549,53 @@
     }
   }
 
+  // Колесо выключили в админке: прячем попап, мобильный ярлык и баннер на витрине.
+  var wheelUiOff = false;
+  function hideWheelUi() {
+    wheelUiOff = true;
+    var nodes = document.querySelectorAll('.grw-banner, #grwBanner, .gw-poc, .gw-modal-overlay');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.classList.contains('gw-modal-overlay') || n.classList.contains('gw-poc')) {
+        if (n.parentNode) n.parentNode.removeChild(n);
+      } else {
+        n.setAttribute('hidden', '');
+        n.style.display = 'none';
+        n.setAttribute('aria-hidden', 'true');
+      }
+    }
+    if (!document.getElementById('gw-hide-wheel-ui')) {
+      var st = document.createElement('style');
+      st.id = 'gw-hide-wheel-ui';
+      st.textContent = '.grw-banner,#grwBanner,.gw-poc,.gw-modal-overlay{display:none!important;visibility:hidden!important}';
+      (document.head || document.documentElement).appendChild(st);
+    }
+    try { document.body.style.overflow = ''; } catch (e) { /* no-op */ }
+  }
+
+  function wheelConfigBase(opts) {
+    opts = opts || {};
+    if (opts.endpoint === false) return '';
+    if (opts.endpoint) return String(opts.endpoint).replace(/\/+$/, '');
+    if (root.grosterWheel && root.grosterWheel.endpoint) {
+      return String(root.grosterWheel.endpoint).replace(/\/+$/, '');
+    }
+    try {
+      var scripts = document.getElementsByTagName('script');
+      for (var i = scripts.length - 1; i >= 0; i--) {
+        if (/\/wheel\.js(\?|$)/.test(scripts[i].src || '')) {
+          return new URL(scripts[i].src, document.baseURI).origin;
+        }
+      }
+    } catch (e) { /* no-op */ }
+    return '';
+  }
+
   // Попап-оверлей: колесо всплывает поверх сайта (адаптивно), а не отдельной страницей.
   // opts те же, что у mount (endpoint/onWin/prizes/random) + title/subtitle/onceDays/force/onClose.
   function popup(opts) {
     opts = opts || {};
+    if (wheelUiOff) return null;
     injectStyles();
     var KEY = 'gw_popup_shown';
     // «Раз в N дней»: не открываем повторно в окне onceDays. force:true — игнорит лимит.
@@ -618,6 +670,11 @@
     }
     var base = opts.endpoint === false ? '' : String(opts.endpoint || '').replace(/\/+$/, '');
     function show(cfg) {
+      // force:true с баннера тоже не открывает колесо: выключено в админке — на сайте пусто.
+      if (wheelOff(cfg)) {
+        hideWheelUi();
+        return null;
+      }
       var merged = {};
       for (var k in opts) if (opts.hasOwnProperty(k)) merged[k] = opts[k];
       if (cfg) {
@@ -640,14 +697,16 @@
       }
       return popup(merged);
     }
+    if (wheelUiOff) return null;
     if (!root.fetch) return show(null);
-    root.fetch(base + '/wheel-config')
+    root.fetch(base + '/wheel-config', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(show, function () { show(null); });
     return null; // попап откроется асинхронно, когда придёт конфиг
   }
 
   function showLauncher(opts) {
+    if (wheelUiOff) return;
     if (document.querySelector('.gw-poc') || document.querySelector('.gw-modal-overlay')) return;
     injectStyles();
     var box = document.createElement('button');
@@ -690,4 +749,13 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arm);
     else arm();
   }
+
+  // Даже без авто-открытия прячем баннер витрины, если колесо выключено в админке.
+  (function syncEnabled() {
+    var base = wheelConfigBase();
+    if (!base || !root.fetch) return;
+    root.fetch(base + '/wheel-config', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (cfg) { if (wheelOff(cfg)) hideWheelUi(); }, function () { /* сеть — не прячем */ });
+  })();
 })(typeof window !== 'undefined' ? window : this);

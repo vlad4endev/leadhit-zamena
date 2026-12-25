@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from app import activity_log, app_settings, db, onec, postsale, svc_config
@@ -142,11 +142,18 @@ async def wheel_asset(name: str) -> FileResponse:
 
 
 @router.get("/wheel-config")
-async def wheel_config() -> dict:
+async def wheel_config() -> JSONResponse:
     """Публичный конфиг виджета (призы + тексты). Виджет тянет его при открытии,
     поэтому правки из админки видны без передеплоя фронта."""
     async with db.pool().acquire() as con:
-        return await app_settings.wheel_config(con)
+        cfg = await app_settings.wheel_config(con)
+    # no-store: выключили галку — витрина не должна ещё час крутить колесо из кэша.
+    return JSONResponse(cfg, headers={"Cache-Control": "no-store"})
+
+
+async def _wheel_enabled(con) -> bool:
+    cfg = await app_settings.wheel_config(con)
+    return cfg.get("enabled") is not False
 
 
 class WheelLead(BaseModel):
@@ -170,6 +177,8 @@ async def wheel_lead(lead: WheelLead) -> dict:
         raise HTTPException(status_code=422, detail="invalid_email")
     uid = anon_user_id(email)
     async with db.pool().acquire() as con:
+        if not await _wheel_enabled(con):
+            raise HTTPException(status_code=403, detail="wheel_disabled")
         # Одна инструкция: ставит метку И определяет «уже крутил» (пустой RETURNING → 409).
         # WHERE ... IS NULL не даёт перезаписать метку у повторного захода — гонки нет.
         row = await con.fetchrow(
@@ -232,6 +241,8 @@ async def wheel_prize(p: WheelPrize) -> dict:
         raise HTTPException(status_code=422, detail="no_code")
     uid = anon_user_id(email)
     async with db.pool().acquire() as con:
+        if not await _wheel_enabled(con):
+            raise HTTPException(status_code=403, detail="wheel_disabled")
         sub = await con.fetchrow(
             "SELECT wheel_spun_at, wheel_prize_code FROM subscribers WHERE user_id = $1", uid)
         if sub is None or sub["wheel_spun_at"] is None:

@@ -33,7 +33,15 @@
   <script>
     var open = function () { grosterWheel.open({ force: true }); };
     document.getElementById('open').addEventListener('click', open);
-    open();
+    fetch('/wheel-config', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (cfg) {
+        if (cfg && cfg.enabled === false) {
+          document.querySelector('.hero').innerHTML = '<p class="lead">Акция сейчас недоступна.</p>';
+          return;
+        }
+        open();
+      }, function () { open(); });
   </script>
 </body>
 </html>

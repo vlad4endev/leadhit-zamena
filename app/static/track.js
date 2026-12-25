@@ -18,6 +18,8 @@
  *      Согласие на письма шлём только если отмечена галочка рассылки (marketingAgreement).
  *      Галочки политики и обработки ПД согласием на письма не считаются (152-ФЗ).
  *   3. wheel (деф. выкл): грузит wheel.js и открывает попап колеса.
+ *      Рубильник в админке («Колесо включено») главнее тега: enabled:false —
+ *      не грузим виджет и прячем баннер .grw-banner на витрине.
  *   4. datalayer (деф. вкл): дренит window.grDataLayer → cart()/identify(). Состав корзины
  *      из вёрстки НЕ скрейпим (хрупко) — сайт пушит его сам (docs/site_integration.md).
  *   5. ga4 (деф. вкл): читает ecommerce-события GA4/GTM из window.dataLayer, если они на
@@ -39,6 +41,11 @@
 
   function isEmail(v) {
     return !!v && EMAIL_RE.test(String(v).trim()) && String(v).length <= 254;
+  }
+
+  // Колесо выключено в админке только при явном enabled:false (см. wheel.js).
+  function wheelOff(cfg) {
+    return !!(cfg && cfg.enabled === false);
   }
 
   // Достаём email из полей формы. fields: [{type,name,id,placeholder,autocomplete,value}].
@@ -235,6 +242,7 @@
       isEmail: isEmail, findEmail: findEmail, normEvent: normEvent,
       ga4Event: ga4Event, applyGa4: applyGa4,
       mailingConsent: mailingConsent, thankOrderUid: thankOrderUid, shopOrder: shopOrder,
+      wheelOff: wheelOff,
     };
     return; // под node дальше не идём — браузерной обвязке нужен document
   }
@@ -499,14 +507,52 @@
     installThankOrder();
   });
 
-  if (cfg.wheel) {
+  // Колесо и баннер на витрине слушаются рубильника из админки, а не только grConfig.wheel.
+  // Тег на groster.me уже стоит с wheel:{delay:15} — без этой проверки выключенная галка
+  // ничего не меняла: track.js всё равно грузил wheel.js и открывал попап.
+  var wheelUiOff = false;
+  function hideWheelUi() {
+    wheelUiOff = true;
+    var nodes = doc.querySelectorAll('.grw-banner, #grwBanner, .gw-poc, .gw-modal-overlay');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.classList.contains('gw-modal-overlay') || n.classList.contains('gw-poc')) {
+        if (n.parentNode) n.parentNode.removeChild(n);
+      } else {
+        n.setAttribute('hidden', '');
+        n.style.display = 'none';
+        n.setAttribute('aria-hidden', 'true');
+      }
+    }
+    if (!doc.getElementById('gw-hide-wheel-ui')) {
+      var st = doc.createElement('style');
+      st.id = 'gw-hide-wheel-ui';
+      st.textContent = '.grw-banner,#grwBanner,.gw-poc,.gw-modal-overlay{display:none!important;visibility:hidden!important}';
+      (doc.head || doc.documentElement).appendChild(st);
+    }
+    if (root.MutationObserver && !hideWheelUi._obs) {
+      hideWheelUi._obs = new MutationObserver(function () {
+        if (!wheelUiOff) return;
+        var late = doc.querySelectorAll('.grw-banner, #grwBanner, .gw-poc, .gw-modal-overlay');
+        for (var j = 0; j < late.length; j++) {
+          late[j].setAttribute('hidden', '');
+          late[j].style.display = 'none';
+        }
+      });
+      hideWheelUi._obs.observe(doc.documentElement, { childList: true, subtree: true });
+    }
+  }
+
+  function startWheel() {
+    if (wheelUiOff || !cfg.wheel) return;
     loadScript('/wheel.js', function () {
-      if (!root.grosterWheel) return;
+      if (wheelUiOff || !root.grosterWheel) return;
       var w = (cfg.wheel === true) ? {} : cfg.wheel; // wheel:true → дефолты; объект → opts
       // Запоминаем endpoint на виджете: ручной вызов open() (клик по баннеру/кнопке) без
       // аргументов иначе стучался бы за конфигом на домен витрины и брал дефолтные призы.
       root.grosterWheel.endpoint = ENDPOINT;
       var launch = function () {
+        if (wheelUiOff) return;
         root.grosterWheel.open({ endpoint: ENDPOINT, onceDays: w.onceDays, force: w.force });
       };
       // delay — секунды до показа. Попап в лицо на первой миллисекунде хуже конверсии
@@ -516,4 +562,22 @@
       else launch();
     });
   }
+
+  function bootWheel() {
+    var apply = function (wc) {
+      if (wheelOff(wc)) {
+        hideWheelUi();
+        return;
+      }
+      startWheel();
+    };
+    if (!root.fetch || !ENDPOINT) {
+      apply(null);
+      return;
+    }
+    root.fetch(ENDPOINT + '/wheel-config', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(apply, function () { apply(null); });
+  }
+  bootWheel();
 })(typeof window !== 'undefined' ? window : this);
