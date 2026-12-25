@@ -1,6 +1,6 @@
 /* Self-check чистой логики wheel.js. Запуск: node scripts/test_wheel.js */
 const assert = require('assert');
-const { pickWeighted, targetRotation, sectorAtPointer } = require('../app/static/wheel.js');
+const { pickWeighted, targetRotation, sectorAtPointer, wheelOff } = require('../app/static/wheel.js');
 
 // pickWeighted: границы кумулятивных весов попадают в нужный сектор.
 const P = [{ weight: 1 }, { weight: 3 }, { weight: 6 }]; // total 10 → [0,.1) [.1,.4) [.4,1)
@@ -35,5 +35,11 @@ for (let i = 0; i < n; i++) {
     assert.strictEqual(sectorAtPointer(R, n), i, `джиттер ${j}*seg не меняет сектор i=${i}`);
   }
 }
+
+// Рубильник админки: только явный enabled:false гасит виджет.
+assert.strictEqual(wheelOff({ enabled: false }), true);
+assert.strictEqual(wheelOff({ enabled: true }), false);
+assert.strictEqual(wheelOff({}), false, 'нет поля — старый конфиг, колесо живо');
+assert.strictEqual(wheelOff(null), false, 'сеть легла — не гасим по догадке');
 
 console.log('wheel.js self-check OK');

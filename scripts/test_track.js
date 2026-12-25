@@ -1,7 +1,7 @@
 /* Self-check чистой логики track.js. Запуск: node scripts/test_track.js */
 const assert = require('assert');
 const { isEmail, findEmail, normEvent, ga4Event, applyGa4,
-        mailingConsent, thankOrderUid, shopOrder } = require('../app/static/track.js');
+        mailingConsent, thankOrderUid, shopOrder, wheelOff } = require('../app/static/track.js');
 
 // isEmail: та же граница доверия, что valid_email на бэке.
 assert.ok(isEmail('a@b.ru') && isEmail(' user.name+x@mail.example.com '));
@@ -161,5 +161,10 @@ assert.deepStrictEqual(shopOrder({
 });
 assert.strictEqual(shopOrder({ uid: 'only-uid' }), null, 'без number заказ не принимаем');
 assert.strictEqual(shopOrder(null), null);
+
+// Админка выключила колесо — трекер не должен считать его включённым.
+assert.strictEqual(wheelOff({ enabled: false }), true);
+assert.strictEqual(wheelOff({ enabled: true }), false);
+assert.strictEqual(wheelOff(null), false);
 
 console.log('track.js self-check OK');
